@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+from brightness_controller_linux.util.sysenv import system_env
 
 PACKAGE = "brightness-controller-x11"
 VERSION = "3.0.0"
@@ -115,7 +116,7 @@ XRANDR_PACKAGE = {"debian": "x11-xserver-utils", "arch": "xorg-xrandr",
 
 def _version(cmd: list[str]) -> tuple[int, ...] | None:
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True,
+        out = subprocess.run(env=system_env(), args=cmd, capture_output=True, text=True,
                              timeout=10).stdout
     except (OSError, subprocess.SubprocessError):
         return None

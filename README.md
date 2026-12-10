@@ -137,6 +137,9 @@ scripts/lock.sh            # after editing dependencies in pyproject.toml: updat
 uv sync                    # add dev tools (pytest, pyinstaller) to .venv
 uv run pytest              # tests
 scripts/build_ui.sh        # regenerate ui/*.py after editing the .ui files
+scripts/compare_toolkits.sh [--qt5ct]
+                           # Qt5 / Qt6 / GTK sample windows side by side, to
+                           # compare themes, fonts and scaling
 ```
 Dependency lists (sonames and package names per distro) live in
 `brightness_controller_linux/deps.py`.
