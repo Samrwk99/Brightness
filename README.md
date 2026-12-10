@@ -17,7 +17,8 @@ and colour (gamma), and optionally its hardware brightness over DDC/CI.
 - Follows your display settings live: monitors switched on/off, plugged in/out,
   moved, or a new primary all update the panels straight away, and each
   monitor's settings stay with that monitor.
-- Sliders always open at the values currently in effect.
+- Sliders always open at the values currently in effect. Clicking anywhere on a slider's bar
+  moves it straight there, and you can keep dragging from that point.
 - **Reset all** sets every monitor back to full brightness, normal colours and the
   Default temperature. **Reset to default on exit** (off by default) does the same
   when the program quits.

@@ -47,6 +47,28 @@ def temperature_for(rgb_percent) -> str:
     return CUSTOM
 
 
+class JumpClickStyle(QtWidgets.QProxyStyle):
+    """Left-click on a slider's bar moves the handle straight to that spot and
+    keeps hold of it, so dragging continues smoothly from there (instead of
+    stepping by a page per click)."""
+
+    def styleHint(self, hint, option=None, widget=None, returnData=None):
+        if hint == QtWidgets.QStyle.SH_Slider_AbsoluteSetButtons:
+            return int(Qt.LeftButton)
+        return super().styleHint(hint, option, widget, returnData)
+
+
+_jump_style = None
+
+
+def jump_click_style() -> QtWidgets.QProxyStyle:
+    global _jump_style
+    if _jump_style is None:
+        _jump_style = JumpClickStyle()            # wraps the app's style
+        _jump_style.setParent(QtWidgets.QApplication.instance())
+    return _jump_style
+
+
 class MonitorPanel(QtWidgets.QGroupBox):
     """Brightness + R/G/B sliders and a temperature menu for one monitor."""
 
@@ -68,6 +90,7 @@ class MonitorPanel(QtWidgets.QGroupBox):
                                                ("G", COLOUR_MIN),
                                                ("B", COLOUR_MIN))):
             s = QtWidgets.QSlider(Qt.Vertical)
+            s.setStyle(jump_click_style())
             s.setRange(minimum, 100)
             s.setSingleStep(1)
             s.setPageStep(5)
