@@ -8,7 +8,7 @@ gamma through `xrandr`.
 - An X11 session
 - `xrandr` (`x11-xserver-utils` on Debian/Ubuntu, `xorg-xrandr` on Arch, `xrandr` on Fedora)
 - `curl` or `wget`, a C compiler and the usual Python build libraries (checked for you)
-- [uv](https://docs.astral.sh/uv/) is optional (faster installs, locked versions)
+- [uv](https://docs.astral.sh/uv/) is optional (faster installs; needed only to change dependencies)
 
 ## Run
 ```bash
@@ -23,17 +23,21 @@ then reuses it:
    against a pinned SHA-256 (from the release python.org's Sigstore signature verifies),
    and built once by `scripts/install_python.sh` (a few minutes). If build packages are
    missing it shows the command for your distro and offers to run it.
-2. **The venv in `.venv/`.** Created around that Python with the versions in `uv.lock`
-   (or plain pip if uv isn't installed). Rebuilt automatically if it's broken or
-   `pyproject.toml` / `uv.lock` changed; the built Python is kept.
+2. **The venv in `.venv/`.** Created around that Python, with the exact package
+   versions in `requirements.lock`; every file is checked against its recorded hash.
+   Uses uv if installed (faster), otherwise pip. Rebuilt automatically if it's broken
+   or `requirements.lock` changed; the built Python is kept.
 3. **The app**, started from `.venv`.
 
+`run.sh` works from any folder (`~/apps/brightness-controller/run.sh`, or a symlink to it).
 Delete `.venv/` to start completely fresh. To change Python version, edit
 `.python-version` and add its SHA-256 in `scripts/install_python.sh`.
 
 ## Develop
 ```bash
-uv sync                    # create/update .venv (includes dev tools)
+scripts/lock.sh            # after editing dependencies in pyproject.toml: updates
+                           # uv.lock + requirements.lock (commit both)
+uv sync                    # add dev tools (pytest, pyinstaller) to .venv
 uv run pytest              # tests
 scripts/build_ui.sh        # regenerate ui/*.py after editing the .ui files
 ```

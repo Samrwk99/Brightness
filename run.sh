@@ -28,10 +28,10 @@ if ! command -v xrandr >/dev/null; then
 fi
 
 version_of() { "$1" -c 'import platform; print(platform.python_version())' 2>/dev/null || true; }
-stamp() { cat pyproject.toml uv.lock .python-version 2>/dev/null | sha256sum | cut -d' ' -f1; }
+stamp() { cat requirements.lock .python-version 2>/dev/null | sha256sum | cut -d' ' -f1; }
 
 venv_ok() {
-    [[ -x "$venv/bin/python" && -x "$venv/bin/$cmd" ]] || return 1
+    [[ -x "$venv/bin/python" ]] || return 1
     [[ "$(version_of "$venv/bin/python")" == "$want" ]] || return 1
     [[ -f "$stampfile" && "$(cat "$stampfile")" == "$(stamp)" ]] || return 1
     "$venv/bin/python" -c 'import PyQt5.QtWidgets, qtpy, brightness_controller_linux' 2>/dev/null
@@ -52,20 +52,27 @@ if ! venv_ok; then
         find "$venv" -mindepth 1 -maxdepth 1 ! -name python -exec rm -rf {} +
     fi
     "$py" -m venv "$venv"
+    # Dependencies: the exact versions in requirements.lock, every file checked
+    # against its recorded hash. uv if available (faster), otherwise pip.
     if command -v uv >/dev/null; then
-        # Install the exact versions recorded in uv.lock.
-        reqs=$(mktemp)
-        trap 'rm -f "$reqs"' EXIT
-        uv export --quiet --frozen --no-dev --no-emit-project --no-hashes -o "$reqs"
-        uv pip install --quiet --python "$venv/bin/python" -r "$reqs" -e .
+        log "installing dependencies with uv"
+        uv pip install --quiet --python "$venv/bin/python" --require-hashes -r requirements.lock
     else
-        "$venv/bin/python" -m pip install --quiet --upgrade pip
-        "$venv/bin/python" -m pip install --quiet -e .
+        log "installing dependencies with pip (install uv for faster setup)"
+        "$venv/bin/python" -m pip install --quiet --disable-pip-version-check \
+            --require-hashes -r requirements.lock
     fi
+    # The app itself: link this folder into the venv (what an editable install
+    # does, without downloading a build backend).
+    site=$("$venv/bin/python" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
+    echo "$PWD" > "$site/brightness_controller_linux_local.pth"
     stamp > "$stampfile"
     venv_ok || { log "venv setup failed"; exit 1; }
     log "ready"
 fi
 
 # 3. Run.
-exec "$venv/bin/$cmd" "$@"
+if [[ "$cmd" == brightness-reset ]]; then
+    exec "$venv/bin/python" -m brightness_controller_linux.reset "$@"
+fi
+exec "$venv/bin/python" -m brightness_controller_linux.init "$@"
