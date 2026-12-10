@@ -4,23 +4,26 @@ Fork of [LordAmit/Brightness](https://github.com/LordAmit/Brightness) 2.4, porte
 single project venv on Python 3.15.3. X11 only; changes software brightness and
 gamma through `xrandr`.
 
-## Fixes in this version (original interface unchanged)
-- The Primary panel controls the monitor your display settings mark as primary;
-  Secondary controls the next one (both can still be changed in the menus).
-- Monitors switched on/off, plugged in/out, moved or made primary are picked up
-  live.
-- Sliders open at the brightness and colours currently in effect.
+## What it does
+- One panel per monitor in use, with brightness, red/green/blue and a colour
+  temperature preset. Titles: **Primary**/**Secondary** for a primary + one other
+  monitor; with more monitors the others (or all, if none is primary) use their
+  model and connector name.
+- Follows your display settings live: monitors switched on/off, plugged in/out,
+  moved, or a new primary all update the panels straight away, and each
+  monitor's settings stay with that monitor.
+- Sliders always open at the values currently in effect.
+- **Reset all** sets every monitor back to full brightness, normal colours and the
+  Default temperature. **Reset to default on exit** (off by default) does the same
+  when the program quits.
+- **Direct Control (DDC)** changes the monitor's real backlight via `ddcutil`
+  (1.2 or newer). It's disabled, with a tooltip saying what's missing, until
+  ddcutil, the i2c-dev module and a DDC-capable monitor are all available.
+- Closing the window keeps it in the tray; clicking the tray icon brings it back
+  in front. Quitting (menu, tray, Ctrl+C, logout, SIGTERM) always removes the
+  tray icon.
 - Brightness changes go straight to the X server through libXrandr (installed
-  with xrandr): no xrandr process per slider step, so no lag, and no connector
-  re-probing (the likely cause of brief black screens).
-- Direct Control (DDC) can no longer crash the app. It's checked in the
-  background and only enabled when ddcutil 1.2+, i2c access and a DDC monitor
-  are available; the label under it says what's missing.
-- Clicking the tray icon shows the window in front, focused. Starting the app
-  again does the same.
-- Quitting in any way (File > Exit, tray Quit, Ctrl+C, SIGTERM, logout) always
-  removes the tray icon. Closing the window keeps it in the tray.
-- Nothing runs while idle.
+  with xrandr): no process per slider step, no lag, no CPU use when idle.
 
 ## Requirements
 - An X11 session
