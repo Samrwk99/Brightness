@@ -24,6 +24,9 @@ brightness-reset = "brightness_controller_linux.reset:main"
 [dependency-groups]
 dev = [
     "pytest>=8",
+    { include-group = "build" },
+]
+build = [
     "pyinstaller>=6.22",
 ]
 
