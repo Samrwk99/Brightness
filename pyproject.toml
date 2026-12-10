@@ -1,0 +1,52 @@
+[project]
+name = "brightness-controller-x11"
+version = "3.0.0"
+description = "Control the brightness and colour of primary and external displays on Linux (X11, via xrandr)."
+readme = "README.md"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE.md", "gpl.txt"]
+authors = [
+    { name = "Samrwk99" },
+    { name = "Amit (LordAmit), original Brightness Controller", email = "lordamit@gmail.com" },
+]
+requires-python = ">=3.15"
+keywords = ["brightness", "brightness controller", "linux", "xrandr", "x11"]
+dependencies = [
+    "PyQt5>=5.15.11",
+    "QtPy>=2.4",
+]
+# Runtime system requirement (not installable from PyPI): xrandr, X11 session.
+
+[project.urls]
+Homepage = "https://github.com/Samrwk99"
+Upstream = "https://github.com/LordAmit/Brightness"
+
+[project.scripts]
+brightness-controller = "brightness_controller_linux.init:main"
+brightness-reset = "brightness_controller_linux.reset:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    { include-group = "build" },
+]
+build = [
+    "pyinstaller>=6.22",
+]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["brightness_controller_linux"]
+
+[tool.uv]
+python-preference = "managed"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+log_cli = true
+log_cli_level = "INFO"
+log_cli_format = "%(asctime)s [%(levelname)8s] %(message)s (%(filename)s:%(lineno)s)"
+log_cli_date_format = "%Y-%m-%d %H:%M:%S"

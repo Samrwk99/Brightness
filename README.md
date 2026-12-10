@@ -1,91 +1,159 @@
-# Brightness Controller
+# Brightness Controller (X11)
 
-This is version 2.4 of Brightness Controller for Linux. It supports an arbitrary number of displays and also allows changing the color temperature across displays!
+Package `brightness-controller-x11` 3.0.0, maintained by [Samrwk99](https://github.com/Samrwk99).
+Fork of [LordAmit/Brightness](https://github.com/LordAmit/Brightness) 2.4 by Amit,
+rebuilt on Python 3.15.3. X11 only: it changes each monitor's software brightness
+and colour (gamma), and optionally its hardware brightness over DDC/CI.
 
-If you like this, do not forget to give us a Star! That's the only way we can estimate whether people are using it or not since we do not collect any data, at all. [![GitHub stars](https://img.shields.io/github/stars/lordamit/brightness.svg?style=flat-square)](https://github.com/lordamit/brightness/stargazers) People already did!
+## What it does
+- One panel per monitor in use, with brightness, red/green/blue and a colour
+  temperature preset. Each panel is titled with the monitor's connector, plus
+  **Primary** for the primary and **Secondary** for the other one when there
+  are exactly two: **DP-0 (Primary)**, **HDMI-2 (Secondary)**, **DP-1**. The
+  monitor's model (e.g. **Dell U2720Q**) is shown under the temperature menu.
+  Both names can be selected and copied.
+- A colour temperature menu for **all monitors** at once (shows **Mixed** when
+  they differ).
+- **Appearance → Theme**: Light (default), Dark, or System, which follows the
+  desktop (dark when its colour scheme or theme name says dark; checked each
+  time the window opens). Only colours change; the window frame keeps your
+  window manager's theme.
+- The window can be resized, and its contents scale with it: text, sliders,
+  spacing, from 80% up to 300%, keeping their proportions. Extra room in one
+  direction makes the panels wider or the sliders longer. When monitors change,
+  the window refits at the size you last chose.
+- Below 80% the contents stop shrinking and a horizontal scrollbar appears under
+  the panels (starting at the left). The same happens when there are more
+  monitors than fit on the screen.
+- Follows your display settings live: monitors switched on/off, plugged in/out,
+  moved, or a new primary all update the panels straight away, and each
+  monitor's settings stay with that monitor.
+- Sliders always open at the values currently in effect. Clicking anywhere on a slider's bar
+  moves it straight there, and you can keep dragging from that point.
+- **Reset all** sets every monitor back to full brightness, normal colours and the
+  Default temperature. **Reset to default on exit** (off by default) does the same
+  when the program quits.
+- **Start in the tray when I log in** (off by default) adds or removes a login
+  entry in `~/.config/autostart`. At login it waits for the panel's tray to
+  appear, and shows the window if there's no tray.
+- **Direct Control (DDC)** changes the monitor's real backlight via `ddcutil`
+  (1.2 or newer). It's disabled, with a tooltip saying what's missing, until
+  ddcutil, the i2c-dev module and a DDC-capable monitor are all available.
+- Closing the window keeps it in the tray; clicking the tray icon brings it back
+  in front. Quitting (menu, tray, Ctrl+C, logout, SIGTERM) always removes the
+  tray icon.
+- Brightness changes go straight to the X server through libXrandr: no process
+  per slider step, no lag, no CPU use when idle.
 
-![](img/BrightnessController.gif)
-
-## Installation via Pip
-First install `ddcutil` and `xrandr` using your distro package manager.
-
-```sh
-pip install brightness-controller-linux
-```
-
-Requires at least `python3.8` or above, and `PyQt5` or above. This installation method is fairly new, so will really appreciate if you let us know if everything is working as intended or not at your end. :)
-
-## Installation via package managers
-
-### Ubuntu and derivatives
-Thanks to package maintainer @apandada1, we have [PPA](https://launchpad.net/~apandada1/+archive/ubuntu/brightness-controller/) repository For Ubuntu and likewise users:
-
+## Install
 ```bash
-sudo add-apt-repository ppa:apandada1/brightness-controller
-sudo apt update
-sudo apt install brightness-controller
+./install.sh                 # build if needed, then install with your package manager
+./install.sh --uninstall     # remove it again (your settings are kept)
 ```
-### Arch and derivatives
-Thanks to @yochananmarqos, a package for Arch and derivatives is available in the [AUR](https://aur.archlinux.org/packages/brightness-controller-git).
+Run it as your normal user; it uses `sudo` for the install itself. It:
 
+1. Works out your distro family from `/etc/os-release` (including derivatives such
+   as Mint, Pop!_OS, Manjaro, EndeavourOS, Nobara) and checks its package manager.
+2. Stops if no X server (Xorg) is installed. Warns, but continues, if you're not
+   in an X11 session right now (Wayland, console, SSH).
+3. Installs any missing build tools with your package manager.
+4. Builds the app with `build.sh --onedir`, or reuses the last build if nothing
+   changed and it still runs.
+5. Builds a native package and installs it with your package manager, which
+   also installs its dependencies. `ddcutil` is listed as optional.
+6. Checks the installed app (`brightness-controller --check`).
+7. Asks whether to set up Direct Control (DDC: installs ddcutil, enables the
+   i2c-dev module and i2c access).
+
+Starting in the tray when you log in is a checkbox in the app (**Start in the
+tray when I log in**, off by default).
+
+| Family (and derivatives) | Package | Installed with |
+|---|---|---|
+| Debian, Ubuntu | `.deb` | apt |
+| Arch Linux | pacman package | pacman |
+| Fedora | `.rpm` | dnf |
+| openSUSE | `.rpm` | zypper |
+| anything else | files in `/usr/local` | install.sh (dependencies checked and listed) |
+
+Native packages for Gentoo, Slackware, Alpine, NixOS and Void are planned; until
+then they use the generic `/usr/local` install.
+
+Installed files: `/usr/lib/brightness-controller-x11/` (the app, with Python and Qt
+inside), `/usr/bin/brightness-controller`, a menu entry and the icon. The package
+replaces upstream's `brightness-controller` package. After installing, this
+folder can be deleted: the installed app doesn't need it or a system Python.
+
+Options: `--yes` (no questions; DDC stays off unless you add `--ddc`),
+`--ddc` / `--no-ddc`, `--generic`.
+
+Runtime dependencies of the installed app (handled by the package): an X11
+session, `xrandr` 1.5+, libxcb, libGL/libEGL (libglvnd), fontconfig, a font and keyboard
+data. Optional: `ddcutil` 1.2+ for DDC. Everything else, including Python and Qt,
+is bundled.
+
+## Run from source
 ```bash
-yay -S brightness-controller-git
+./run.sh            # sets up anything missing, then starts the app
+./run.sh --reset    # set every display back to default brightness and colours
+./run.sh --setup    # only set up .venv (used by build.sh)
+```
+Everything lives in `.venv/` in this folder; nothing is installed elsewhere and no root
+is needed (except, once, any missing build packages). `run.sh` sets up what's missing,
+then reuses it after checking it:
+
+1. **Python 3.15.3 in `.venv/python/`.** Downloaded over HTTPS from python.org, checked
+   against a pinned SHA-256 (from the release python.org's Sigstore signature verifies),
+   and built once by `scripts/install_python.sh` (a few minutes, without Python's own
+   test suite). Reused only if it runs, has its key modules and was built with the
+   current settings (recorded in `.venv/python/.build-info`); otherwise rebuilt.
+2. **The venv in `.venv/`.** Created around that Python, with the exact package
+   versions in `requirements.lock`; every file is checked against its recorded hash.
+   Uses uv if installed (faster), otherwise pip. Rebuilt automatically if it's broken,
+   or `requirements.lock` or the Python build changed.
+3. **The app**, started from `.venv`.
+
+`run.sh` works from any folder (or through a symlink). Delete `.venv/` to start
+completely fresh. To change Python version, edit `.python-version` and add its
+SHA-256 in `scripts/install_python.sh`.
+
+The app checks its dependencies before starting and lists anything missing:
+```
+brightness-controller --check     # check only; exit 0 = all good
+brightness-controller --tray      # start hidden in the tray
+brightness-controller --version
 ```
 
-## Dev Docs
-
-Want to look at source code? Want to get started? Or want to download the source code and run it from there after building things yourself? Details are available right [here!](brightness-controller-linux/README.md)
-
-## Features
-
-The following features are implemented:
-
-1. Brightness Control
-1. Saving color profile
-1. Loading color profile
-
-Brightness Controller changes Red, Green and Blue color ratios  in the screen through color profile at software level using `xrandr`.
-
-We might implement the following features in the future:
-
-1. Rewriting GUI to integrate both Brightness Controller simple and normal
-2. Auto-loading of color and brightness settings based on profile
-3. Checking for update
-
-We work on this in our spare time, so can not really promise when the v3 will be released. The current version available is stable and should work as intended.
-
-## Bugs
-
-Please test v2.4. Reporting bugs is appreciated.
-
-### Wayland Bugs
-
-Wayland does not provide a way to control the brightness of primary/external displays, so Brightness Controller won't work. It has been reported several times, and we are aware about it. Really, it is out of our hands.
-
-### Brightness and/or Color set by Brightness Controller keeps getting reset
-
-This is something [we keep getting notified about](https://github.com/LordAmit/Brightness/issues?q=reset), but do not consider as a bug. Here is why.
-
-Brightness is a shared property that can be accessed by any number of applications e.g., Brightness Controller, Adaptive Brightness of Ubuntu/Linux, Night Shift, f.lux, and looks like Skype too). 
-
-If any of the other, aggressive apps choose not to play nice and override existing brightness settings, Brightness Controller really can not gatekeep them away. Sure, we can think of a way that will result in Brightness Controller forcibly setting Brightness every 5 seconds or so, but that'd just result in a tug of war later on with an arbitrary number of applications trying to control Brightness (with unpredictable side effects). 
-
-The simpler solution is just to disable the brightness resetting function of the aggressive app instead. 
-
-## Can I have just brightness sliders - For Controlling Four displays at the same time?
-
-Try version 1.2.8/simpler version of Brightness Controller. It was written in Python2, which has been deprecated, and some of its dependencies (e.g. WxGTK for Python2) are not available in recent versions of Ubuntu. It is only available for Ubuntu 20.04 and previous versions.
-
-![](img/brightness-controller-1.png)
-
-To install, simply do this:
-
+## Build a standalone program
 ```bash
-sudo add-apt-repository ppa:apandada1/brightness-controller
-sudo apt-get update
-sudo apt-get install brightness-controller-simple
+./build.sh               # one portable file: dist/brightness-controller (~40 MB)
+./build.sh --onedir      # a folder (used for packages, starts faster): dist/onedir/
+./build.sh --clean       # throw away build/ and dist/ first
+./build.sh --if-needed   # skip if the last build of this kind is up to date
 ```
+Sets up anything missing first (Python via `run.sh --setup`, then a separate
+build environment in `build/venv` with PyInstaller from `requirements-build.lock`,
+hash-checked), then builds. Every build is a clean PyInstaller build with debug
+symbols stripped (needs `strip` from binutils; otherwise it builds unstripped
+with a warning), and leaves out the parts of Qt the app doesn't use. The result
+contains Python, PyQt5/Qt and the app; you provide the runtime dependencies listed
+above (`brightness-controller --check` lists anything missing). A fingerprint of
+everything that went into it is kept next to it, so `install.sh` only rebuilds
+when something changed.
 
-Further details are available [here](http://lordamit.github.io/Brightness/)
+## Develop
+```bash
+scripts/lock.sh            # after editing dependencies in pyproject.toml: updates
+                           # uv.lock + requirements.lock + requirements-build.lock
+uv sync                    # add dev tools (pytest, pyinstaller) to .venv
+uv run pytest              # tests
+scripts/build_ui.sh        # regenerate ui/*.py after editing the .ui files
+scripts/compare_toolkits.sh [--qt5ct]
+                           # Qt5 / Qt6 / GTK sample windows side by side, to
+                           # compare themes, fonts and scaling
+```
+Dependency lists (sonames and package names per distro) live in
+`brightness_controller_linux/deps.py`.
 
-Please note that the simple version may not work properly in newer versions of Linux. Unfortunately we can not provide any more updates to the simple version.
+## License
+GPL-3.0-or-later, same as upstream (see `LICENSE.md`, `gpl.txt`).
