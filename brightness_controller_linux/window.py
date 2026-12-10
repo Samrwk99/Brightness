@@ -7,7 +7,7 @@ import threading
 from qtpy import QtCore, QtGui, QtWidgets
 from qtpy.QtCore import Qt, Signal
 
-from brightness_controller_linux import autostart, settings
+from brightness_controller_linux import autostart, settings, theme
 from brightness_controller_linux.backend import ddc
 from brightness_controller_linux.backend.x11 import open_backend
 from brightness_controller_linux.ui.about import Ui_Form as About_Ui_Form
@@ -288,6 +288,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.setWindowIcon(self.icon)
         self._build_ui()
         self._build_menu()
+        self._apply_theme()
 
         # Apply slider changes at most once per event-loop pass (newest wins).
         self._apply_timer = QtCore.QTimer(self, singleShot=True, interval=0)
@@ -375,6 +376,24 @@ class MainWindow(QtWidgets.QMainWindow):
             "the Default temperature")
         self.reset_button.clicked.connect(self.reset_all)
         side.addWidget(self.reset_button)
+
+        side.addSpacing(16)
+        appearance = QtWidgets.QLabel("Appearance")
+        appearance.setFont(font)
+        side.addWidget(appearance)
+        theme_row = QtWidgets.QHBoxLayout()
+        theme_row.addWidget(QtWidgets.QLabel("Theme"))
+        self.theme_box = QtWidgets.QComboBox()
+        self.theme_box.addItems(theme.THEMES)
+        self.theme_box.setItemData(
+            theme.THEMES.index(theme.SYSTEM),
+            "Follow the desktop: dark if its theme is dark", Qt.ToolTipRole)
+        saved = self.prefs.get("theme", theme.DEFAULT)
+        self.theme_box.setCurrentText(saved if saved in theme.THEMES else theme.DEFAULT)
+        self.theme_box.setToolTip("Colours of this window")
+        self.theme_box.activated.connect(self._on_theme)
+        theme_row.addWidget(self.theme_box, 1)
+        side.addLayout(theme_row)
         side.addStretch(1)
         grid.addLayout(side, 0, 1)
 
@@ -698,6 +717,17 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self.clear_default_action.setVisible(False)
 
+    def _apply_theme(self):
+        theme.apply(self.app, self.theme_box.currentText())
+
+    def _on_theme(self, _index: int):
+        self._apply_theme()
+        self.prefs["theme"] = self.theme_box.currentText()
+        try:
+            settings.save_prefs(self.prefs)
+        except OSError as e:
+            self.statusBar().showMessage(f"Couldn't save preference: {e}", 6000)
+
     def _on_reset_on_exit(self, on: bool):
         self.prefs["reset_on_exit"] = on
         try:
@@ -928,6 +958,8 @@ class MainWindow(QtWidgets.QMainWindow):
             QtCore.QTimer.singleShot(0, self.fit_to_screen)
 
     def show_and_focus(self):
+        if self.theme_box.currentText() == theme.SYSTEM:
+            self._apply_theme()        # the desktop may have switched since
         self.show()
         self.setWindowState((self.windowState() & ~Qt.WindowMinimized)
                             | Qt.WindowActive)
