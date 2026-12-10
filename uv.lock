@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.15"
 
 [[package]]
@@ -21,6 +21,9 @@ dependencies = [
 ]
 
 [package.dev-dependencies]
+build = [
+    { name = "pyinstaller" },
+]
 dev = [
     { name = "pyinstaller" },
     { name = "pytest" },
@@ -33,6 +36,7 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
+build = [{ name = "pyinstaller", specifier = ">=6.22" }]
 dev = [
     { name = "pyinstaller", specifier = ">=6.22" },
     { name = "pytest", specifier = ">=8" },

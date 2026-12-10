@@ -54,10 +54,24 @@ then reuses it:
 Delete `.venv/` to start completely fresh. To change Python version, edit
 `.python-version` and add its SHA-256 in `scripts/install_python.sh`.
 
+## Build a standalone executable
+```bash
+./build.sh            # -> dist/brightness-controller (one file, ~65 MB)
+./build.sh --clean    # start the build from scratch
+```
+Sets up anything missing first (Python 3.15.3 via `run.sh --setup`, then a
+separate build environment in `build/venv` with PyInstaller from
+`requirements-build.lock`, hash-checked), then builds. Every build is a clean
+PyInstaller build, with debug symbols stripped from the bundled libraries
+(smaller file, faster start; needs `strip` from binutils, otherwise it builds
+unstripped with a warning). Python itself is built without its own test suite. The file contains
+Python, PyQt5/Qt and the app; at runtime it still needs an X11 session,
+`xrandr` (with libX11/libXrandr) and, for DDC, `ddcutil`.
+
 ## Develop
 ```bash
 scripts/lock.sh            # after editing dependencies in pyproject.toml: updates
-                           # uv.lock + requirements.lock (commit both)
+                           # uv.lock + requirements.lock + requirements-build.lock
 uv sync                    # add dev tools (pytest, pyinstaller) to .venv
 uv run pytest              # tests
 scripts/build_ui.sh        # regenerate ui/*.py after editing the .ui files

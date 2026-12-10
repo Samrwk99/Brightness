@@ -9,11 +9,14 @@
 #
 #   ./run.sh            # start the app
 #   ./run.sh --reset    # set all displays back to brightness 1 and exit
+#   ./run.sh --setup    # only set up .venv (used by build.sh), don't start
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
 cmd=brightness-controller
+setup_only=false
 if [[ "${1:-}" == "--reset" ]]; then cmd=brightness-reset; shift; fi
+if [[ "${1:-}" == "--setup" ]]; then setup_only=true; shift; fi
 
 want=$(tr -d '[:space:]' < .python-version)
 venv=.venv
@@ -21,7 +24,7 @@ base="$venv/python"
 stampfile="$venv/.run-sh-stamp"
 log() { echo "[run.sh] $*" >&2; }
 
-if ! command -v xrandr >/dev/null; then
+if ! $setup_only && ! command -v xrandr >/dev/null; then
     log "xrandr not found: install x11-xserver-utils (Debian/Ubuntu)," \
         "xorg-xrandr (Arch) or xrandr (Fedora)."
     exit 1
@@ -70,6 +73,8 @@ if ! venv_ok; then
     venv_ok || { log "venv setup failed"; exit 1; }
     log "ready"
 fi
+
+$setup_only && exit 0
 
 # 3. Run.
 if [[ "$cmd" == brightness-reset ]]; then
