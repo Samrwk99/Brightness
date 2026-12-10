@@ -33,6 +33,12 @@ MIXED = "Mixed"
 BRIGHTNESS_MIN = 5   # % - lower than this the screen is effectively black
 COLOUR_MIN = 1
 DEFAULT_VALUES = (100, 100, 100, 100)
+# Window contents grow and shrink with the window, within these limits. Below
+# MIN_SCALE they stop shrinking and a scrollbar appears under the panels.
+MIN_SCALE = 0.8
+MAX_SCALE = 3.0
+SCALE_STEP = 0.05          # scale changes in steps: fewer relayouts, no jitter
+SLIDER_HEIGHT = 170        # slider height at scale 1
 
 
 def preset_percent(rgb) -> tuple[int, int, int]:
@@ -50,12 +56,31 @@ def temperature_for(rgb_percent) -> str:
 class JumpClickStyle(QtWidgets.QProxyStyle):
     """Left-click on a slider's bar moves the handle straight to that spot and
     keeps hold of it, so dragging continues smoothly from there (instead of
-    stepping by a page per click)."""
+    stepping by a page per click).
+
+    Also scales slider handles and check box ticks with the window (scale).
+    """
+
+    _SCALED = (QtWidgets.QStyle.PM_SliderThickness,
+               QtWidgets.QStyle.PM_SliderLength,
+               QtWidgets.QStyle.PM_SliderControlThickness,
+               QtWidgets.QStyle.PM_IndicatorWidth,
+               QtWidgets.QStyle.PM_IndicatorHeight)
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.scale = 1.0
 
     def styleHint(self, hint, option=None, widget=None, returnData=None):
         if hint == QtWidgets.QStyle.SH_Slider_AbsoluteSetButtons:
             return int(Qt.LeftButton)
         return super().styleHint(hint, option, widget, returnData)
+
+    def pixelMetric(self, metric, option=None, widget=None):
+        value = super().pixelMetric(metric, option, widget)
+        if self.scale != 1.0 and metric in self._SCALED:
+            return max(1, round(value * self.scale))
+        return value
 
 
 _jump_style = None
@@ -95,7 +120,7 @@ class MonitorPanel(QtWidgets.QGroupBox):
             s.setSingleStep(1)
             s.setPageStep(5)
             s.setTracking(True)
-            s.setMinimumHeight(170)
+            s.setMinimumHeight(SLIDER_HEIGHT)
             s.valueChanged.connect(lambda _v, c=col: self._on_slider(c))
             s.sliderReleased.connect(lambda: self.released.emit(self.name))
             value = QtWidgets.QLabel("100%")
@@ -171,6 +196,28 @@ class _Bridge(QtCore.QObject):
     message = Signal(str)
 
 
+class PanelScroll(QtWidgets.QScrollArea):
+    """Scroll area that asks for its content's full size (a plain one caps
+    its size hint), so the window's natural size fits all panels."""
+
+    def sizeHint(self):
+        w = self.widget()
+        return w.sizeHint() if w is not None else super().sizeHint()
+
+    measuring = False      # True while the window measures its natural size
+
+    def minimumSizeHint(self):
+        # Any width (it scrolls), but tall enough for the panels + scrollbar.
+        w = self.widget()
+        if w is None:
+            return QtCore.QSize(0, 0)
+        bar = self.horizontalScrollBar()
+        height = w.minimumSizeHint().height()
+        if bar.isVisible() and not self.measuring:
+            height += bar.sizeHint().height()
+        return QtCore.QSize(0, height)
+
+
 class MainWindow(QtWidgets.QMainWindow):
 
     def __init__(self, app: QtWidgets.QApplication):
@@ -193,6 +240,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self.ddc_writer = ddc.DdcWriter(on_error=self.bridge.message.emit)
 
         self.setWindowTitle("Brightness Controller")
+        self._scale = 1.0
+        self._base_font = QtGui.QFont(self.font())
+        self._base = QtCore.QSize()          # content size at scale 1
+        self._sizes: dict[float, QtCore.QSize] = {}   # measured, per scale
+        self._min = QtCore.QSize()
+        self._preferred = 1.0                # scale the user chose by resizing
+        self._auto_fit = False
+        self._scale_timer = QtCore.QTimer(self, singleShot=True, interval=30)
+        self._scale_timer.timeout.connect(self._rescale)
         self.icon = QtGui.QIcon(rp.icon_path())
         self.setWindowIcon(self.icon)
         self._build_ui()
@@ -229,14 +285,15 @@ class MainWindow(QtWidgets.QMainWindow):
     def _build_ui(self):
         central = QtWidgets.QWidget()
         grid = QtWidgets.QGridLayout(central)
-        grid.setSizeConstraint(QtWidgets.QLayout.SetFixedSize)
-        # Panels sit in a horizontal scroll area. It's sized to fit them
-        # exactly (no scrollbar, looks as before) unless they're wider than
-        # the screen; then it's capped and a scrollbar appears under them.
+        grid.setColumnStretch(0, 1)     # extra room goes to the panels
+        grid.setRowStretch(0, 1)
+        # Everything in the window scales with its size (see _rescale). The
+        # panels sit in a horizontal scroll area: when they don't fit even at
+        # the smallest scale, a scrollbar appears under them.
         self.panels_widget = QtWidgets.QWidget()
         self.panels_row = QtWidgets.QHBoxLayout(self.panels_widget)
         self.panels_row.setContentsMargins(0, 0, 0, 0)
-        self.scroll = QtWidgets.QScrollArea()
+        self.scroll = PanelScroll()
         self.scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
         self.scroll.setWidgetResizable(True)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
@@ -253,7 +310,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         side = QtWidgets.QVBoxLayout()
         title = QtWidgets.QLabel("Advanced")
-        font = title.font()
+        font = QtGui.QFont()          # only bold: size follows the window's scale
         font.setBold(True)
         title.setFont(font)
         side.addWidget(title)
@@ -269,6 +326,7 @@ class MainWindow(QtWidgets.QMainWindow):
         side.addSpacing(8)
         self.ddc_box = QtWidgets.QCheckBox("Direct Control (DDC)")
         self.ddc_box.setEnabled(False)
+        self.ddc_box.setStyle(jump_click_style())
         self.ddc_box.toggled.connect(self._on_ddc_toggled)
         # A disabled checkbox shows no tooltip in some styles; this wrapper does.
         self.ddc_box_holder = QtWidgets.QWidget()
@@ -289,6 +347,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.reset_on_exit.setToolTip(
             "When Brightness Controller quits (not when the window is closed "
             "to the tray), set all monitors back to default")
+        self.reset_on_exit.setStyle(jump_click_style())
         self.reset_on_exit.setChecked(bool(self.prefs.get("reset_on_exit", False)))
         self.reset_on_exit.toggled.connect(self._on_reset_on_exit)
         grid.addWidget(self.reset_on_exit, 1, 0, Qt.AlignLeft)
@@ -297,6 +356,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.autostart_box.setToolTip(
             "Start Brightness Controller hidden in the system tray when you "
             "log in")
+        self.autostart_box.setStyle(jump_click_style())
         self.autostart_box.setChecked(autostart.is_enabled())
         self.autostart_box.toggled.connect(self._on_autostart)
         grid.addWidget(self.autostart_box, 2, 0, Qt.AlignLeft)
@@ -373,12 +433,14 @@ class MainWindow(QtWidgets.QMainWindow):
             b, r, g, bl = self.backend.get(out.name)
             panel.set_values((b * 100, r * 100, g * 100, bl * 100))
             self.panels_row.addWidget(panel)
+            panel.show()        # now, not later: new panels count when measuring
         self.no_monitors.setVisible(not self.outputs)
         if not self.outputs:
             self.panels_row.addWidget(self.no_monitors)
         self._update_all_temperature()
-        # Fit the window to the panels (or the screen) once the layout settles,
-        # starting scrolled to the left.
+        # Size the window to the panels at the current scale (capped to the
+        # screen) once the layout settles, starting scrolled to the left.
+        self._measure_base()
         QtCore.QTimer.singleShot(0, lambda: self.fit_to_screen(scroll_left=True))
         self._apply_ddc_mapping()
         # Events that arrived while we were querying sit in Xlib's queue
@@ -655,35 +717,166 @@ class MainWindow(QtWidgets.QMainWindow):
                       QtWidgets.QSystemTrayIcon.MiddleClick):
             self.show_and_focus()
 
-    def fit_to_screen(self, scroll_left: bool = False):
-        """Size the panel area to its content, capped to the current screen."""
-        self.panels_widget.adjustSize()
-        content = self.panels_widget.sizeHint()
-        screen = self.windowHandle().screen() if self.windowHandle() else None
-        screen = screen or QtWidgets.QApplication.primaryScreen()
-        avail = screen.availableGeometry().width() if screen else 10 ** 6
-        # The window frame and the Advanced column have to fit too.
-        frame = max(self.frameGeometry().width() - self.geometry().width(), 16)
-        room = max(200, avail - frame - self._side_width())
-        bar = self.scroll.horizontalScrollBar().sizeHint().height()
-        if content.width() <= room:
-            self.scroll.setFixedSize(content.width(), content.height())
+    # ------------------------------------------------------------- scaling
+    def _apply_scale(self, scale: float):
+        """Scale fonts, spacing and sliders of everything in the window."""
+        central = self.centralWidget()
+        jump_click_style().scale = scale
+        font = QtGui.QFont(self._base_font)
+        if font.pointSizeF() > 0:
+            font.setPointSizeF(font.pointSizeF() * scale)
         else:
-            self.scroll.setFixedSize(room, content.height() + bar)
+            font.setPixelSize(max(1, round(font.pixelSize() * scale)))
+        central.setFont(font)
+        for lay in [central.layout(), *central.findChildren(QtWidgets.QLayout)]:
+            base = lay.property("bc_base")
+            if base is None:          # first time: remember its scale-1 spacing
+                m = lay.contentsMargins()
+                if isinstance(lay, QtWidgets.QGridLayout):
+                    sp = (lay.horizontalSpacing(), lay.verticalSpacing())
+                else:
+                    sp = (lay.spacing(),)
+                base = ((m.left(), m.top(), m.right(), m.bottom()), sp)
+                lay.setProperty("bc_base", base)
+            margins, sp = base
+            lay.setContentsMargins(*(round(v * scale) for v in margins))
+            if len(sp) == 2:
+                lay.setHorizontalSpacing(round(max(sp[0], 0) * scale))
+                lay.setVerticalSpacing(round(max(sp[1], 0) * scale))
+            else:
+                lay.setSpacing(round(max(sp[0], 0) * scale))
+        for panel in self.panels.values():
+            for slider in panel.sliders:
+                slider.setMinimumHeight(round(SLIDER_HEIGHT * scale))
+                slider.updateGeometry()
+                slider.update()
+        for box in (self.ddc_box, self.reset_on_exit, self.autostart_box):
+            box.updateGeometry()
+            box.update()
+        self.no_monitors.setMinimumSize(round(260 * scale), round(200 * scale))
+        self._scale = scale
+        self._relayout()
+
+    def _relayout(self):
+        """Recompute sizes now (layouts otherwise update later, and cache
+        old size hints), so measuring right after a change is accurate."""
+        for panel in self.panels.values():
+            panel.layout().invalidate()
+            panel.layout().activate()
+        self.panels_row.invalidate()
+        self.panels_row.activate()
+        self.panels_widget.updateGeometry()
+        self.scroll.updateGeometry()
+        layout = self.centralWidget().layout()
+        layout.invalidate()
+        layout.activate()
+
+    def _natural(self, scale: float) -> QtCore.QSize:
+        """Size the content needs at a scale, measured (fonts don't grow
+        exactly in proportion) and cached until the monitors change."""
+        size = self._sizes.get(scale)
+        if size is None:
+            central = self.centralWidget()
+            old = self._scale
+            central.setUpdatesEnabled(False)
+            self.scroll.measuring = True
+            try:
+                self._apply_scale(scale)
+                size = central.sizeHint()
+                self._sizes[scale] = size
+                if scale == MIN_SCALE:
+                    first = self.panels_row.itemAt(0)
+                    panels = self.scroll.sizeHint().width()
+                    one = (first.widget().sizeHint().width()
+                           if first and first.widget() else panels)
+                    bar = self.scroll.horizontalScrollBar().sizeHint().height()
+                    # Smallest the window goes: everything at MIN_SCALE, but
+                    # only one panel's width (the rest scrolls).
+                    self._min = QtCore.QSize(size.width() - panels + min(one, panels),
+                                             size.height() + bar)
+                if old != scale:
+                    self._apply_scale(old)
+            finally:
+                self.scroll.measuring = False
+                central.setUpdatesEnabled(True)
+        return size
+
+    def _measure_base(self):
+        """Forget old measurements (the panels changed) and set the window's
+        smallest size."""
+        self._sizes = {}
+        central = self.centralWidget()
+        central.setMinimumSize(0, 0)
+        self._base = self._natural(1.0)
+        self._natural(MIN_SCALE)
+        central.setMinimumSize(self._min)
+        self._relayout()
+
+    def _scale_for(self, size: QtCore.QSize) -> float:
+        """Largest scale step at which everything fits in size."""
+        if self._base.isEmpty():
+            return 1.0
+
+        def fits(scale):
+            n = self._natural(scale)
+            return n.width() <= size.width() and n.height() <= size.height()
+
+        ratio = min(size.width() / self._base.width(),
+                    size.height() / self._base.height())
+        steps = lambda v: round(v / SCALE_STEP)
+        lo, hi = steps(MIN_SCALE), steps(MAX_SCALE)
+        step = max(lo, min(hi, int(round(ratio, 3) / SCALE_STEP)))
+        # The estimate is close; measuring settles the last step either way.
+        while step > lo and not fits(step * SCALE_STEP):
+            step -= 1
+        while step < hi and fits((step + 1) * SCALE_STEP):
+            step += 1
+        return round(step * SCALE_STEP, 2)
+
+    def _rescale(self):
+        central = self.centralWidget()
+        if central is None or self._base.isEmpty():
+            return
+        scale = self._scale_for(central.size())
+        if scale != self._scale:
+            self._apply_scale(scale)
+        if self._auto_fit:
+            self._auto_fit = False       # our own resize: not the user's choice
+        else:
+            self._preferred = scale
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._scale_timer.start()
+
+    def _avail(self) -> QtCore.QRect:
+        handle = self.windowHandle()
+        screen = handle.screen() if handle else None
+        screen = screen or QtWidgets.QApplication.primaryScreen()
+        return screen.availableGeometry() if screen else QtCore.QRect(0, 0, 10**6, 10**6)
+
+    def fit_to_screen(self, scroll_left: bool = False):
+        """Size the window to its content at the scale the user last chose,
+        capped to the screen. Left alone when maximised or full screen."""
+        if not (self.windowState() & (Qt.WindowMaximized | Qt.WindowFullScreen)):
+            if self._base.isEmpty():
+                self._measure_base()
+            central = self.centralWidget()
+            want = self._natural(self._preferred)
+            # Room taken by the menu and status bar.
+            if self.isVisible() and not central.size().isEmpty():
+                chrome = self.size() - central.size()
+            else:
+                chrome = self.sizeHint() - central.sizeHint()
+            avail = self._avail()
+            frame_w = max(self.frameGeometry().width() - self.geometry().width(), 16)
+            frame_h = max(self.frameGeometry().height() - self.geometry().height(), 40)
+            self._auto_fit = True
+            self.resize(min(want.width() + chrome.width(), avail.width() - frame_w),
+                        min(want.height() + chrome.height(), avail.height() - frame_h))
         if scroll_left:
             self.scroll.horizontalScrollBar().setValue(0)
-        # Let the layout take the new size first, then fit the window to it.
-        self.centralWidget().layout().activate()
-        self.adjustSize()
-        QtCore.QTimer.singleShot(0, self.adjustSize)
-
-    def _side_width(self) -> int:
-        """Width of everything beside the panels (Advanced column + spacing)."""
-        grid = self._side_layout_grid
-        side = grid.itemAtPosition(0, 1)
-        m = grid.contentsMargins()
-        return (side.sizeHint().width() if side else 0) + grid.horizontalSpacing() \
-            + m.left() + m.right()
+        self._scale_timer.start()
 
     def showEvent(self, event):
         super().showEvent(event)

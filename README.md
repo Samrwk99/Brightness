@@ -12,8 +12,13 @@ and colour (gamma), and optionally its hardware brightness over DDC/CI.
   model and connector name.
 - A colour temperature menu for **all monitors** at once (shows **Mixed** when
   they differ).
-- With more monitors than fit on the screen, a horizontal scrollbar appears under
-  the panels (starting at the left); otherwise the window just fits them.
+- The window can be resized, and its contents scale with it: text, sliders,
+  spacing, from 80% up to 300%, keeping their proportions. Extra room in one
+  direction makes the panels wider or the sliders longer. When monitors change,
+  the window refits at the size you last chose.
+- Below 80% the contents stop shrinking and a horizontal scrollbar appears under
+  the panels (starting at the left). The same happens when there are more
+  monitors than fit on the screen.
 - Follows your display settings live: monitors switched on/off, plugged in/out,
   moved, or a new primary all update the panels straight away, and each
   monitor's settings stay with that monitor.
