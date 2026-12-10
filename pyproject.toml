@@ -1,11 +1,14 @@
 [project]
-name = "brightness-controller-linux"
-version = "2.4"
+name = "brightness-controller-x11"
+version = "3.0.0"
 description = "Control the brightness and colour of primary and external displays on Linux (X11, via xrandr)."
 readme = "README.md"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE.md", "gpl.txt"]
-authors = [{ name = "Amit", email = "lordamit@gmail.com" }]
+authors = [
+    { name = "Samrwk99" },
+    { name = "Amit (LordAmit), original Brightness Controller", email = "lordamit@gmail.com" },
+]
 requires-python = ">=3.15"
 keywords = ["brightness", "brightness controller", "linux", "xrandr", "x11"]
 dependencies = [

@@ -3,7 +3,9 @@
 # build it into PREFIX. run.sh calls this with PREFIX=.venv/python when setting
 # up the venv; nothing needs to be downloaded or installed by hand.
 #
-#   scripts/install_python.sh PREFIX
+#   scripts/install_python.sh PREFIX           build into PREFIX (skipped if valid)
+#   scripts/install_python.sh --check PREFIX   exit 0 if PREFIX holds a valid build
+#   scripts/install_python.sh --info           print the build settings line
 #
 # Source:  https://www.python.org/ftp/python/<version>/Python-<version>.tar.xz (HTTPS)
 # Check:   SHA-256 pinned below, taken from the release that python.org's Sigstore
@@ -21,14 +23,35 @@ declare -A SHA256=(
 url="https://www.python.org/ftp/python/$want/Python-$want.tar.xz"
 log() { echo "[python $want] $*" >&2; }
 
-[[ $# -eq 1 ]] || { echo "usage: $0 PREFIX" >&2; exit 2; }
-mkdir -p "$1"
-prefix=$(readlink -f "$1")
-py="$prefix/bin/python3.15"
+CONFIGURE_OPTS=(--enable-shared --disable-test-modules --with-ensurepip=install)
+# Written to PREFIX/.build-info; a build with different settings is rebuilt.
+INFO="python=$want options=${CONFIGURE_OPTS[*]} rpath=\$ORIGIN/../lib"
 
-if [[ -x "$py" ]] && "$py" -c 'import ssl, zlib, ctypes' 2>/dev/null; then
-    echo "$py"; exit 0
+valid() {   # $1 = prefix
+    [[ -x "$1/bin/python3.15" && "$(cat "$1/.build-info" 2>/dev/null)" == "$INFO" ]] &&
+        "$1/bin/python3.15" -c 'import ssl, zlib, ctypes' 2>/dev/null
+}
+
+case "${1:-}" in
+    --info) echo "$INFO"; exit 0 ;;
+    --check) [[ $# -eq 2 ]] && valid "$2"; exit ;;
+esac
+[[ $# -eq 1 ]] || { echo "usage: $0 PREFIX | --check PREFIX | --info" >&2; exit 2; }
+prefix=$1
+py="$prefix/bin/python3.15"
+if valid "$prefix"; then
+    echo "$(readlink -f "$py")"; exit 0
 fi
+case "$(readlink -f "$prefix" 2>/dev/null || echo "$prefix")" in
+    /|"$HOME"|/usr|/usr/local) log "refusing to build into $prefix"; exit 1 ;;
+esac
+if [[ -e "$prefix" ]]; then
+    log "existing build in $prefix is outdated or broken: rebuilding"
+    rm -rf "$prefix"
+fi
+mkdir -p "$prefix"
+prefix=$(readlink -f "$prefix")
+py="$prefix/bin/python3.15"
 
 expected=${SHA256[$want]:-}
 if [[ -z "$expected" ]]; then
@@ -106,7 +129,7 @@ log "checksum OK"
 tar -xf "$tarball" -C "$work"
 cd "$work/Python-$want"
 log "configuring"
-./configure --prefix="$prefix" --enable-shared --disable-test-modules --with-ensurepip=install \
+./configure --prefix="$prefix" "${CONFIGURE_OPTS[@]}" \
     LDFLAGS='-Wl,-rpath,\$$ORIGIN/../lib' > "$work/configure.log" 2>&1 \
     || { tail -20 "$work/configure.log" >&2; exit 1; }
 log "compiling with $(nproc) jobs (one time, a few minutes)"
@@ -115,5 +138,6 @@ log "installing into $prefix"
 make install > "$work/install.log" 2>&1 || { tail -20 "$work/install.log" >&2; exit 1; }
 
 "$py" -c 'import ssl, zlib, ctypes' || { log "build is missing ssl/zlib/ctypes"; exit 1; }
+echo "$INFO" > "$prefix/.build-info"
 log "built $("$py" -V)"
 echo "$py"

@@ -16,17 +16,19 @@
 # You should have received a copy of the GNU General Public License
 # along with Brightness Controller.  If not, see
 # <http://www.gnu.org/licenses/>.
-"""Entry point: starts the app (or shows the already running one)."""
+"""Entry point: starts the app (or shows the already running one).
 
-import shutil
+Qt is imported only after the dependency check, so a missing system library
+produces a clear message instead of Qt's "could not load the platform plugin".
+"""
+
+import argparse
 import signal
 import socket
 import sys
 import traceback
 
-from qtpy import QtCore, QtWidgets
-
-from brightness_controller_linux.util.QtSingleApplication import QtSingleApplication
+from brightness_controller_linux import deps
 
 APP_ID = 'PHIR-HWOH-MEIZ-AHTA'
 
@@ -41,6 +43,7 @@ def _install_signal_handlers(app, quit_app):
     signal.set_wakeup_fd(wsock.fileno())
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, lambda *_: None)
+    from qtpy import QtCore
     notifier = QtCore.QSocketNotifier(rsock.fileno(), QtCore.QSocketNotifier.Read)
 
     def on_signal():
@@ -65,18 +68,33 @@ def _install_excepthook(window):
     sys.excepthook = hook
 
 
+def _parse_args(argv):
+    p = argparse.ArgumentParser(
+        prog="brightness-controller",
+        description="Control brightness and colour of your monitors (X11).")
+    p.add_argument("--check", action="store_true",
+                   help="check dependencies and the session, then exit")
+    p.add_argument("--tray", action="store_true",
+                   help="start hidden in the system tray (used for autostart)")
+    p.add_argument("--version", action="version",
+                   version=f"{deps.PACKAGE} {deps.VERSION}")
+    # Qt options (e.g. -platform) pass through untouched.
+    return p.parse_known_args(argv)
+
+
 def main():
-    app = QtSingleApplication(APP_ID, sys.argv)
+    args, qt_args = _parse_args(sys.argv[1:])
+    if args.check:
+        return deps.report(verbose=True)
+    status = deps.report(verbose=False)
+    if status:                       # missing libraries / no X11 session
+        return status
+
+    from brightness_controller_linux.util.QtSingleApplication import QtSingleApplication
+    app = QtSingleApplication(APP_ID, [sys.argv[0], *qt_args])
     if app.isRunning():
         app.sendMessage("show")          # bring the running window forward
         return 0
-    if shutil.which("xrandr") is None:
-        QtWidgets.QMessageBox.critical(
-            None, "Brightness Controller",
-            "xrandr was not found.\n\nInstall it (for example the "
-            "'x11-xserver-utils' package on Debian/Ubuntu, 'xorg-xrandr' "
-            "on Arch or 'xrandr' on Fedora) and try again.")
-        return 1
 
     from brightness_controller_linux.window import MainWindow
     app.setApplicationName("Brightness Controller")
@@ -90,7 +108,10 @@ def main():
     _install_signal_handlers(app, window.quit_app)
     _install_excepthook(window)
 
-    window.show()
+    if args.tray:
+        window.start_in_tray()           # hidden; waits for the tray if needed
+    else:
+        window.show()
     code = app.exec_()
     window.shutdown()
     return code
