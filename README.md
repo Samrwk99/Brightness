@@ -61,7 +61,10 @@ Delete `.venv/` to start completely fresh. To change Python version, edit
 ```
 Sets up anything missing first (Python 3.15.3 via `run.sh --setup`, then a
 separate build environment in `build/venv` with PyInstaller from
-`requirements-build.lock`, hash-checked), then builds. The file contains
+`requirements-build.lock`, hash-checked), then builds. Every build is a clean
+PyInstaller build, with debug symbols stripped from the bundled libraries
+(smaller file, faster start; needs `strip` from binutils, otherwise it builds
+unstripped with a warning). Python itself is built without its own test suite. The file contains
 Python, PyQt5/Qt and the app; at runtime it still needs an X11 session,
 `xrandr` (with libX11/libXrandr) and, for DDC, `ddcutil`.
 

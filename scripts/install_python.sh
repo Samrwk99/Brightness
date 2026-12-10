@@ -9,7 +9,8 @@
 # Check:   SHA-256 pinned below, taken from the release that python.org's Sigstore
 #          signature verifies. Add a line when you change .python-version.
 # Build:   --enable-shared (needed by PyInstaller) with a relative rpath, so the
-#          folder still works if the project is moved. No root needed.
+#          folder still works if the project is moved; --disable-test-modules
+#          (skips Python's own test suite: faster, smaller). No root needed.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")/.."
 
@@ -105,7 +106,7 @@ log "checksum OK"
 tar -xf "$tarball" -C "$work"
 cd "$work/Python-$want"
 log "configuring"
-./configure --prefix="$prefix" --enable-shared --with-ensurepip=install \
+./configure --prefix="$prefix" --enable-shared --disable-test-modules --with-ensurepip=install \
     LDFLAGS='-Wl,-rpath,\$$ORIGIN/../lib' > "$work/configure.log" 2>&1 \
     || { tail -20 "$work/configure.log" >&2; exit 1; }
 log "compiling with $(nproc) jobs (one time, a few minutes)"

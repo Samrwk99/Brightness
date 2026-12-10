@@ -53,11 +53,18 @@ if ! build_env_ok; then
     stamp > "$stampfile"
 fi
 
-# 3. Build.
+# 3. Build. --clean: fresh analysis every time. --strip: remove debug symbols
+# from the bundled libraries (smaller file, faster start; Python tracebacks
+# are unaffected).
+strip_opt=(--strip)
+if ! command -v strip >/dev/null; then
+    log "warning: 'strip' (binutils) not found, building without --strip"
+    strip_opt=()
+fi
 log "building $out (takes a minute or two)"
 rm -f "$out"
 "$bvenv/bin/python" -m PyInstaller --noconfirm --clean --log-level WARN \
-    --onefile --name brightness-controller \
+    "${strip_opt[@]}" --onefile --name brightness-controller \
     --paths "$PWD" \
     --add-data "$PWD/brightness_controller_linux/icons:brightness_controller_linux/icons" \
     --distpath dist --workpath build/pyinstaller --specpath build \
