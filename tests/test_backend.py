@@ -1,3 +1,4 @@
+from brightness_controller_linux import settings
 from brightness_controller_linux.backend import ddc
 from brightness_controller_linux.backend.x11 import Output, parse_edid, ramp, read_ramps
 
@@ -60,3 +61,35 @@ def test_ddc_parse_and_match():
             Output("eDP-1", False, 2, 0, 1, 1)]
     m = ddc.match(mons, outs)
     assert m["DP-2"].bus == 7 and m["HDMI-A-0"].bus == 9 and "eDP-1" not in m
+
+
+def test_titles():
+    from brightness_controller_linux.window import MainWindow
+    o = lambda n, p=False, model="": Output(n, p, 0, 0, 1, 1, model=model)
+    t = MainWindow._titles
+    assert t([o("A", True)]) == ["Primary"]
+    assert t([o("A", True), o("B")]) == ["Primary", "Secondary"]
+    assert t([o("A", True), o("B"), o("C", model="LG")]) == ["Primary", "B", "LG (C)"]
+    assert t([o("A"), o("B")]) == ["A", "B"]
+    assert t([o("A")]) == ["A"]
+
+
+def test_temperature_mapping():
+    from brightness_controller_linux.window import (TEMPERATURES, preset_percent,
+                                                    temperature_for)
+    assert preset_percent(TEMPERATURES["Default"]) == (100, 100, 100)
+    assert temperature_for(preset_percent(TEMPERATURES["1900K Candle"])) == "1900K Candle"
+    assert temperature_for((100, 50, 50)) == "Custom"
+
+
+def test_old_profile_import(tmp_path):
+    p = tmp_path / "settings"
+    p.write_text("[primary]\nbrightness = 49\nred = 99\ngreen = 79\nblue = 59\n"
+                 "source = HDMI-1\ntemperature = Default\nhas_secondary = True\n"
+                 "[secondary]\nbrightness = 99\nred = 99\ngreen = 99\nblue = 99\n"
+                 "source = DP-1\n")
+    prof = settings.load_profile(p, ["DP-1", "HDMI-1"])
+    assert prof["HDMI-1"]["brightness"] == 50 and prof["HDMI-1"]["green"] == 80
+    assert prof["DP-1"]["brightness"] == 100
+    settings.save_profile(p, prof)
+    assert settings.load_profile(p, []) == prof
