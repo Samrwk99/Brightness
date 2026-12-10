@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import threading
 from dataclasses import dataclass
+from brightness_controller_linux.util.sysenv import system_env
 
 MIN_VERSION = (1, 2, 0)
 MIN_VERSION_TEXT = "1.2"
@@ -44,7 +45,7 @@ class DdcStatus:
 
 
 def _run(args: list[str]) -> str:
-    return subprocess.run(["ddcutil", *args], capture_output=True, text=True,
+    return subprocess.run(env=system_env(), args=["ddcutil", *args], capture_output=True, text=True,
                           timeout=TIMEOUT).stdout
 
 
@@ -176,7 +177,7 @@ class DdcWriter:
                 self._busy = True
                 bus, value = self._pending.popitem()
             try:
-                res = subprocess.run(["ddcutil", "--bus", str(bus), "--noverify",
+                res = subprocess.run(env=system_env(), args=["ddcutil", "--bus", str(bus), "--noverify",
                                       "setvcp", "10", str(value)],
                                      capture_output=True, text=True,
                                      timeout=TIMEOUT)

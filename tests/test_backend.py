@@ -67,9 +67,11 @@ def test_titles():
     from brightness_controller_linux.window import MainWindow
     o = lambda n, p=False, model="": Output(n, p, 0, 0, 1, 1, model=model)
     t = MainWindow._titles
-    assert t([o("A", True)]) == ["Primary"]
-    assert t([o("A", True), o("B")]) == ["Primary", "Secondary"]
-    assert t([o("A", True), o("B"), o("C", model="LG")]) == ["Primary", "B", "LG (C)"]
+    assert t([o("A", True)]) == ["A (Primary)"]
+    assert t([o("A", True), o("B")]) == ["A (Primary)", "B (Secondary)"]
+    assert t([o("A", True, model="Dell"), o("B", model="LG")]) == \
+        ["A (Primary)", "B (Secondary)"]
+    assert t([o("A", True), o("B"), o("C", model="LG")]) == ["A (Primary)", "B", "C"]
     assert t([o("A"), o("B")]) == ["A", "B"]
     assert t([o("A")]) == ["A"]
 

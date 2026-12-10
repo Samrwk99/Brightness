@@ -23,6 +23,7 @@ import threading
 from ctypes import (CFUNCTYPE, POINTER, Structure, byref, c_char_p, c_int,
                     c_long, c_ubyte, c_uint, c_ulong, c_ushort, c_void_p)
 from dataclasses import dataclass, field
+from brightness_controller_linux.util.sysenv import system_env
 
 DEFAULT = (1.0, 1.0, 1.0, 1.0)  # brightness, red gamma, green gamma, blue gamma
 
@@ -381,7 +382,7 @@ class XrandrCli:
         threading.Thread(target=self._worker, daemon=True).start()
 
     def outputs(self) -> list[Output]:
-        text = subprocess.run(["xrandr", "--current", "--verbose"],
+        text = subprocess.run(env=system_env(), args=["xrandr", "--current", "--verbose"],
                               capture_output=True, text=True).stdout
         found, values = [], {}
         cur = None
@@ -441,7 +442,7 @@ class XrandrCli:
                     self._cv.wait()
                 self._busy = True
                 name, (b, r, g, bl) = self._pending.popitem()
-            subprocess.run(["xrandr", "--current", "--output", name,
+            subprocess.run(env=system_env(), args=["xrandr", "--current", "--output", name,
                             "--brightness", f"{b:.3f}",
                             "--gamma", f"{r:.3f}:{g:.3f}:{bl:.3f}"],
                            capture_output=True)

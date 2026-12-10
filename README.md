@@ -1,21 +1,31 @@
 # Brightness Controller (X11)
 
-Package `brightness-controller-x11` 3.0.0, maintained by Samrwk99.
+Package `brightness-controller-x11` 3.0.0, maintained by [Samrwk99](https://github.com/Samrwk99).
 Fork of [LordAmit/Brightness](https://github.com/LordAmit/Brightness) 2.4 by Amit,
 rebuilt on Python 3.15.3. X11 only: it changes each monitor's software brightness
 and colour (gamma), and optionally its hardware brightness over DDC/CI.
 
 ## What it does
 - One panel per monitor in use, with brightness, red/green/blue and a colour
-  temperature preset. Titles: **Primary**/**Secondary** for a primary + one other
-  monitor; with more monitors the others (or all, if none is primary) use their
-  model and connector name.
+  temperature preset. Each panel is titled with the monitor's connector, plus
+  **Primary** for the primary and **Secondary** for the other one when there
+  are exactly two: **DP-0 (Primary)**, **HDMI-2 (Secondary)**, **DP-1**. The
+  monitor's model (e.g. **Dell U2720Q**) is shown under the temperature menu.
+  Both names can be selected and copied.
 - A colour temperature menu for **all monitors** at once (shows **Mixed** when
   they differ).
+- The window can be resized, and its contents scale with it: text, sliders,
+  spacing, from 80% up to 300%, keeping their proportions. Extra room in one
+  direction makes the panels wider or the sliders longer. When monitors change,
+  the window refits at the size you last chose.
+- Below 80% the contents stop shrinking and a horizontal scrollbar appears under
+  the panels (starting at the left). The same happens when there are more
+  monitors than fit on the screen.
 - Follows your display settings live: monitors switched on/off, plugged in/out,
   moved, or a new primary all update the panels straight away, and each
   monitor's settings stay with that monitor.
-- Sliders always open at the values currently in effect.
+- Sliders always open at the values currently in effect. Clicking anywhere on a slider's bar
+  moves it straight there, and you can keep dragging from that point.
 - **Reset all** sets every monitor back to full brightness, normal colours and the
   Default temperature. **Reset to default on exit** (off by default) does the same
   when the program quits.
@@ -134,6 +144,9 @@ scripts/lock.sh            # after editing dependencies in pyproject.toml: updat
 uv sync                    # add dev tools (pytest, pyinstaller) to .venv
 uv run pytest              # tests
 scripts/build_ui.sh        # regenerate ui/*.py after editing the .ui files
+scripts/compare_toolkits.sh [--qt5ct]
+                           # Qt5 / Qt6 / GTK sample windows side by side, to
+                           # compare themes, fonts and scaling
 ```
 Dependency lists (sonames and package names per distro) live in
 `brightness_controller_linux/deps.py`.

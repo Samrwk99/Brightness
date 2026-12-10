@@ -39,7 +39,9 @@ a = Analysis(
     pathex=[root],
     datas=[(os.path.join(root, "brightness_controller_linux", "icons"),
             "brightness_controller_linux/icons")],
-    excludes=["tkinter", "PyQt5.QtQml", "PyQt5.QtQuick", "PyQt5.QtWebSockets"],
+    # "sip": the old top-level module PyInstaller's PyQt5 hook still asks for;
+    # PyQt5 now uses PyQt5.sip (bundled), so excluding it only silences a warning.
+    excludes=["tkinter", "sip", "PyQt5.QtQml", "PyQt5.QtQuick", "PyQt5.QtWebSockets"],
     noarchive=False,
 )
 a.binaries = [b for b in a.binaries if keep(b)]

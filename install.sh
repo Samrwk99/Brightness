@@ -33,7 +33,8 @@ SUMMARY="Brightness and colour control for X11 monitors"
 DESCRIPTION="Control the brightness, colour and colour temperature of every monitor
 in use on X11, with optional hardware brightness over DDC/CI (ddcutil).
 Based on Brightness Controller by Amit (LordAmit)."
-URL="https://github.com/LordAmit/Brightness"
+URL="https://github.com/Samrwk99"
+UPSTREAM_URL="https://github.com/LordAmit/Brightness"
 CMD=brightness-controller
 OLD=brightness-controller          # upstream package this one replaces
 DDC_NOTE="hardware brightness for external monitors (DDC/CI), 1.2 or newer"
@@ -270,8 +271,8 @@ build_deb() {
     rm -rf build/deb && mkdir -p "$root"
     cp -a "$stage/." "$root/"
     mkdir -p "$root/usr/share/doc/$NAME"
-    printf 'Brightness Controller (X11) %s\nLicense: GPL-3.0-or-later (see /usr/share/licenses/%s)\n' \
-        "$VERSION" "$NAME" > "$root/usr/share/doc/$NAME/copyright"
+    printf 'Brightness Controller (X11) %s\nMaintainer: %s (%s)\nBased on Brightness Controller by Amit Seal Ami (LordAmit): %s\nLicense: GPL-3.0-or-later (see /usr/share/licenses/%s)\n' \
+        "$VERSION" "$MAINTAINER" "$URL" "$UPSTREAM_URL" "$NAME" > "$root/usr/share/doc/$NAME/copyright"
     mkdir -p "$root/DEBIAN"
     local depends
     depends=$(IFS=,; echo "${runtime_deps[*]}" | sed 's/,/, /g')
