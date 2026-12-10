@@ -94,8 +94,17 @@ def jump_click_style() -> QtWidgets.QProxyStyle:
     return _jump_style
 
 
-class MonitorPanel(QtWidgets.QGroupBox):
-    """Brightness + R/G/B sliders and a temperature menu for one monitor."""
+def selectable_label(text: str = "") -> QtWidgets.QLabel:
+    """A label whose text can be selected with the mouse and copied."""
+    label = QtWidgets.QLabel(text)
+    label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+    return label
+
+
+class MonitorPanel(QtWidgets.QWidget):
+    """Brightness + R/G/B sliders and a temperature menu for one monitor:
+    its title (connector and role) above a frame, the model under the menu.
+    Both names can be selected and copied."""
 
     changed = Signal(str)          # output name
     released = Signal(str)         # slider let go
@@ -106,7 +115,14 @@ class MonitorPanel(QtWidgets.QGroupBox):
         self.name = name
         self.ddc_monitor: ddc.DdcMonitor | None = None
         self.ddc_active = False
-        grid = QtWidgets.QGridLayout(self)
+        outer = QtWidgets.QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(2)
+        self.title_label = selectable_label()
+        outer.addWidget(self.title_label)
+        self.box = QtWidgets.QGroupBox()
+        outer.addWidget(self.box, 1)
+        grid = QtWidgets.QGridLayout(self.box)
         grid.setHorizontalSpacing(14)
         self.sliders: list[QtWidgets.QSlider] = []
         self.value_labels: list[QtWidgets.QLabel] = []
@@ -138,7 +154,26 @@ class MonitorPanel(QtWidgets.QGroupBox):
         self.temperature.setToolTip("Colour temperature")
         self.temperature.activated.connect(self._on_temperature)
         grid.addWidget(self.temperature, 3, 0, 1, 4)
+        self.model_label = selectable_label()
+        self.model_label.setAlignment(Qt.AlignCenter)
+        grid.addWidget(self.model_label, 4, 0, 1, 4)
         self._set_custom_visible(False)
+
+    # ---- names
+    def setTitle(self, text: str):
+        self.title_label.setText(text)
+
+    def title(self) -> str:
+        return self.title_label.text()
+
+    def set_model(self, model: str, show_line: bool):
+        """Model name under the menu. show_line keeps the (empty) line when
+        another panel has a model, so all panels stay the same height."""
+        # An empty label has no height: a space keeps the line's height.
+        self.model_label.setText(model or " ")
+        self.model_label.setTextInteractionFlags(
+            Qt.TextSelectableByMouse if model else Qt.NoTextInteraction)
+        self.model_label.setVisible(show_line)
 
     # ---- values (percent)
     def values(self) -> tuple[int, int, int, int]:
@@ -428,6 +463,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 panel.released.connect(lambda _n: self._settle_timer.start())
                 self.panels[out.name] = panel
             panel.setTitle(title)
+            panel.set_model(out.model, any(o.model for o in self.outputs))
             panel.setToolTip(out.label + ("  (primary)" if out.primary else ""))
             panel.setEnabled(out.gamma_ok)
             b, r, g, bl = self.backend.get(out.name)
@@ -452,13 +488,17 @@ class MainWindow(QtWidgets.QMainWindow):
 
     @staticmethod
     def _titles(outputs) -> list[str]:
+        """Connector name, plus the role where it applies: "DP-0 (Primary)",
+        "HDMI-2 (Secondary)" (Secondary only with a primary and exactly one
+        other), otherwise just "DP-1". The model is shown under the menu."""
         has_primary = any(o.primary for o in outputs)
-        if has_primary and len(outputs) == 1:
-            return ["Primary"]
-        if has_primary and len(outputs) == 2:
-            return ["Primary", "Secondary"]
-        return ["Primary" if o.primary else o.label for o in outputs] \
-            if has_primary else [o.label for o in outputs]
+        secondary = has_primary and len(outputs) == 2
+
+        def titled(o):
+            role = "Primary" if o.primary else "Secondary" if secondary else None
+            return f"{o.name} ({role})" if role else o.name
+
+        return [titled(o) for o in outputs]
 
     # ------------------------------------------------------------ applying
     def _queue(self, name: str):

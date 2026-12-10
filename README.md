@@ -7,9 +7,11 @@ and colour (gamma), and optionally its hardware brightness over DDC/CI.
 
 ## What it does
 - One panel per monitor in use, with brightness, red/green/blue and a colour
-  temperature preset. Titles: **Primary**/**Secondary** for a primary + one other
-  monitor; with more monitors the others (or all, if none is primary) use their
-  model and connector name.
+  temperature preset. Each panel is titled with the monitor's connector, plus
+  **Primary** for the primary and **Secondary** for the other one when there
+  are exactly two: **DP-0 (Primary)**, **HDMI-2 (Secondary)**, **DP-1**. The
+  monitor's model (e.g. **Dell U2720Q**) is shown under the temperature menu.
+  Both names can be selected and copied.
 - A colour temperature menu for **all monitors** at once (shows **Mixed** when
   they differ).
 - The window can be resized, and its contents scale with it: text, sliders,
