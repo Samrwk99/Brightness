@@ -17,6 +17,7 @@
 # along with Brightness Controller.  If not, see
 # <http://www.gnu.org/licenses/>.
 
+import shutil
 import sys
 import getpass
 from os import path, remove, makedirs
@@ -900,6 +901,13 @@ def main():
     APP = QtSingleApplication(UUID, sys.argv)
     if APP.isRunning():
         sys.exit(0)
+    if shutil.which("xrandr") is None:
+        QtWidgets.QMessageBox.critical(
+            None, "Brightness Controller",
+            "xrandr was not found.\n\nInstall it (for example the "
+            "'x11-xserver-utils' package on Debian/Ubuntu or 'xorg-xrandr' "
+            "on Arch) and try again.")
+        sys.exit(1)
     WINDOW = MyApplication()
     WINDOW.APP = APP
     APP.setActivationWindow(WINDOW)
