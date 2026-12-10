@@ -31,21 +31,24 @@ if ! $setup_only && ! command -v xrandr >/dev/null; then
 fi
 
 version_of() { "$1" -c 'import platform; print(platform.python_version())' 2>/dev/null || true; }
-stamp() { cat requirements.lock .python-version 2>/dev/null | sha256sum | cut -d' ' -f1; }
+# The venv must be rebuilt when its packages or the Python under it change.
+stamp() { cat requirements.lock .python-version "$base/.build-info" 2>/dev/null | sha256sum | cut -d' ' -f1; }
 
 venv_ok() {
+    # Python under it: right version, built with the current settings, working.
+    scripts/install_python.sh --check "$base" || return 1
     [[ -x "$venv/bin/python" ]] || return 1
     [[ "$(version_of "$venv/bin/python")" == "$want" ]] || return 1
     [[ -f "$stampfile" && "$(cat "$stampfile")" == "$(stamp)" ]] || return 1
-    "$venv/bin/python" -c 'import PyQt5.QtWidgets, qtpy, brightness_controller_linux' 2>/dev/null
+    "$venv/bin/python" -c 'import importlib.util as u, PyQt5, qtpy, brightness_controller_linux; assert u.find_spec("PyQt5.QtWidgets")' 2>/dev/null
 }
 
 if ! venv_ok; then
-    # 1. Python inside the venv folder (built only if missing or the wrong version).
+    # 1. Python inside the venv folder: reused only if it passes the check
+    #    (version, build settings, key modules), otherwise rebuilt.
     py="$base/bin/python3.15"
-    if [[ "$(version_of "$py")" != "$want" ]]; then
+    if ! scripts/install_python.sh --check "$base"; then
         log "getting Python $want from python.org (one time, a few minutes)"
-        rm -rf "$base"
         scripts/install_python.sh "$base" >/dev/null
     fi
 
