@@ -1,6 +1,6 @@
 # Brightness Controller (X11)
 
-Package `brightness-controller-x11` 3.0.0, maintained by Samrwk99.
+Package `brightness-controller-x11` 3.0.0, maintained by [Samrwk99](https://github.com/Samrwk99).
 Fork of [LordAmit/Brightness](https://github.com/LordAmit/Brightness) 2.4 by Amit,
 rebuilt on Python 3.15.3. X11 only: it changes each monitor's software brightness
 and colour (gamma), and optionally its hardware brightness over DDC/CI.

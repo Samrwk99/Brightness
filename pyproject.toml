@@ -18,6 +18,7 @@ dependencies = [
 # Runtime system requirement (not installable from PyPI): xrandr, X11 session.
 
 [project.urls]
+Homepage = "https://github.com/Samrwk99"
 Upstream = "https://github.com/LordAmit/Brightness"
 
 [project.scripts]
