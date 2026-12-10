@@ -14,6 +14,10 @@ and colour (gamma), and optionally its hardware brightness over DDC/CI.
   Both names can be selected and copied.
 - A colour temperature menu for **all monitors** at once (shows **Mixed** when
   they differ).
+- **Appearance → Theme**: Light (default), Dark, or System, which follows the
+  desktop (dark when its colour scheme or theme name says dark; checked each
+  time the window opens). Only colours change; the window frame keeps your
+  window manager's theme.
 - The window can be resized, and its contents scale with it: text, sliders,
   spacing, from 80% up to 300%, keeping their proportions. Extra room in one
   direction makes the panels wider or the sliders longer. When monitors change,
