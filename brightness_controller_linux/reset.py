@@ -1,17 +1,16 @@
-"""Reset every detected display back to full brightness (xrandr --brightness 1).
+"""Reset every monitor in use to default brightness and colours.
 
-Replaces the old standalone ``brightness-reset`` script, which used a broken
-relative import. Run it with the ``brightness-reset`` command.
+Run with ``./run.sh --reset`` (or the ``brightness-reset`` command).
 """
-import subprocess
-
-from brightness_controller_linux.util import check_displays
+from brightness_controller_linux.backend.x11 import open_backend
 
 
 def main():
-    for device in check_displays.detect_display_devices():
-        subprocess.run(["xrandr", "--output", device, "--brightness", "1"],
-                       check=False)
+    backend = open_backend()
+    for out in backend.outputs():
+        backend.set(out.name, 1.0, 1.0, 1.0, 1.0)
+    backend.flush()
+    backend.close()
 
 
 if __name__ == "__main__":

@@ -56,6 +56,9 @@ class QtSingleApplication(QApplication):
             self._inSocket = None
             self._inStream = None
             self._server = QLocalServer()
+            # A crashed instance can leave its socket file behind; nobody
+            # answered on it above, so it's stale and safe to remove.
+            QLocalServer.removeServer(self._id)
             self._server.listen(self._id)
             self._server.newConnection.connect(self._onNewConnection)
 

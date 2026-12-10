@@ -16,839 +16,555 @@
 # You should have received a copy of the GNU General Public License
 # along with Brightness Controller.  If not, see
 # <http://www.gnu.org/licenses/>.
+"""Brightness Controller: original two-panel window, fixed underneath.
+
+Same UI as upstream 2.4. Changes are behaviour only:
+- Primary panel controls the monitor marked primary in your display settings.
+- Monitor changes (on/off, plug, move, new primary) are picked up live.
+- Sliders open at the values currently in effect.
+- Changes go straight to the X server (libXrandr): no xrandr process per step,
+  no output re-probing (likely cause of brief black screens), no GUI freezes.
+- DDC can't crash the app; the checkbox is only enabled when it can work, and
+  the label under it says what's missing.
+- Tray click shows, raises and focuses the window; quitting in any way
+  (menu, tray, Ctrl+C, SIGTERM, logout) removes the tray icon.
+- Nothing runs while idle.
+"""
 
 import shutil
+import signal
+import socket
 import sys
-import getpass
+import threading
+import traceback
 from os import path, remove, makedirs
-from qtpy import QtGui, QtCore, QtWidgets
-from qtpy.QtCore import QSize, Qt
+
+from qtpy import QtCore, QtGui, QtWidgets
+from qtpy.QtCore import QSize, Qt, Signal
 from qtpy.QtGui import QIcon
-from brightness_controller_linux.util.QtSingleApplication import QtSingleApplication
-from brightness_controller_linux.ui.mainwindow import Ui_MainWindow
-from brightness_controller_linux.ui.license import Ui_Form as License_Ui_Form
+
+from brightness_controller_linux.backend import ddc
+from brightness_controller_linux.backend.x11 import open_backend
 from brightness_controller_linux.ui.about import Ui_Form as About_Ui_Form
 from brightness_controller_linux.ui.help import Ui_Form as Help_Ui_Form
-from brightness_controller_linux.util import executor as Executor
-from brightness_controller_linux.util import check_displays as CDisplay
-from brightness_controller_linux.util import write_config as WriteConfig
+from brightness_controller_linux.ui.license import Ui_Form as License_Ui_Form
+from brightness_controller_linux.ui.mainwindow import Ui_MainWindow
 from brightness_controller_linux.util import read_config as ReadConfig
 from brightness_controller_linux.util import resource_provider as rp
-# import util.filepath_handler as Filepath_handler
-import subprocess
-import threading
+from brightness_controller_linux.util import write_config as WriteConfig
+from brightness_controller_linux.util.QtSingleApplication import QtSingleApplication
+
+APP_ID = 'PHIR-HWOH-MEIZ-AHTA'
+CONFIG_DIR = path.join(path.expanduser('~'), '.config', 'brightness_controller')
+
+# Short texts for the existing label under the DDC checkbox.
+DDC_LABELS = {
+    "missing": "Install ddcutil 1.2+ for DDC",
+    "old": "Update ddcutil to 1.2+ for DDC",
+    "noi2c": "Load i2c-dev module for DDC",
+    "noperm": "Join the 'i2c' group for DDC",
+    "nomon": "Laptop Displays Not Supported",
+}
+
+
+def to_slider(value: float) -> int:
+    """0.01..1.00 -> slider 0..99 (the original app's mapping)."""
+    return max(0, min(99, round(value * 100) - 1))
+
+
+def from_slider(position: int) -> float:
+    return (position + 1) / 100
+
+
+class _Bridge(QtCore.QObject):
+    """Carries results from worker threads back to the GUI thread."""
+    ddc_probed = Signal(object)
+    message = Signal(str)
 
 
 class MyApplication(QtWidgets.QMainWindow):
-    ddcutil_Installed = False
 
-    displayMaxes = []
-    displayValues = []
-    displayNames = []
-
-    def __assign_displays(self):
-        """assigns display name """
-        self.displays = CDisplay.detect_display_devices()
-        self.no_of_displays = len(self.displays)
-        self.no_of_connected_dev = self.no_of_displays
-
-        if self.no_of_displays == 1:
-            self.display1 = self.displays[0]
-        elif self.no_of_displays >= 2:
-            self.display1 = self.displays[0]
-            self.display2 = self.displays[1]
-
-    def directlySetMaxBrightness(self, displayNum, percentage):
-
-        percentage = round(percentage) / 100
-
-        subprocess.run(["ddcutil", "setvcp", "10", str(int(
-            self.displayMaxes[displayNum - 1] * percentage)), "-d",
-                        str(displayNum)])
-
-    def __init__(self, parent=None):
-        """Initializes"""
+    def __init__(self, app, parent=None):
         QtWidgets.QMainWindow.__init__(self, parent)
-
-        # check if ddcutil is installed
-        try:
-            if "ddcutil" in str(
-                    subprocess.check_output(["ddcutil", "--version"]), 'utf-8'):
-                if "sudo modprobe" in str(
-                        subprocess.check_output(["ddcutil", "environment"]),
-                        'utf-8'):
-                    self.ui.ddcutilsNotInstalled.setText(
-                        "add i2c-dev to etc/modules-load.d")
-                else:
-                    self.ddcutil_Installed = True
-        except:
-            self.ddcutil_Installed = False
-
-        try:
-            getNames = str(subprocess.check_output(["ddcutil", "detect"]),
-                           'utf-8').split("\n")
-
-            for i in range(len(getNames)):
-                if "Model:" in getNames[i]:
-
-                    if not getNames[i].split(":")[1].strip() == "":
-                        self.displayNames.append(
-                            getNames[i].split(":")[1].strip())
-
-                if "Invalid display" in getNames[i]:
-                    self.displayNames.append(getNames[i].strip())
-
-            for i in range(len(self.displayNames)):
-                if not self.displayNames[i] == "Invalid display":
-                    brightnessValue = str(subprocess.check_output(
-                        ["ddcutil", "getvcp", "10", "-d", str(i + 1)]), 'utf-8')
-
-                    self.displayMaxes.append(int(
-                        brightnessValue.split(",")[1].split("=")[1].strip()))
-
-                    self.displayValues.append(int(
-                        brightnessValue.split(',')[0].split('=')[1].strip()))
-                else:
-                    self.displayMaxes.append(1)
-                    self.displayValues.append(1)
-
-        except Exception as e:
-            print("error: " + str(e))
-
-        self.tray_menu = None
-        self.tray_icon = None
-        self.display1 = None
-        self.display2 = None
-        self.license_widget = None
-        self.about_widget = None
-        self.help_widget = None
-
+        self.app = app
         self.ui = Ui_MainWindow()
         self.ui.setupUi(self)
         self.ui_icon = QIcon()
-        self.APP = None
-
-        # self.ui_icon.addFile(Filepath_handler.get_icon_path(),
-        #                      QSize(), QIcon.Normal, QIcon.Off)
         self.ui_icon.addFile(rp.icon_path(), QSize(), QIcon.Normal, QIcon.Off)
-        # icon.addFile("../../../../../../usr/share/icons/hicolor/scalable/apps/brightness-controller.svg", QSize(), QIcon.Normal, QIcon.Off)
         self.setWindowIcon(self.ui_icon)
-        self.temperature = 'Default'
-        self.no_of_connected_dev = 0
-        self.__assign_displays()
-        self.setup_default_directory()
-        self.generate_dynamic_items()
-        self.default_config = '/home/{}/.config/' \
-                              'brightness_controller/settings' \
-            .format(getpass.getuser())
-        self.values = []
-        self.array_value = 0.01
-        for i in range(0, 100):
-            self.values.append(self.array_value)
-            self.array_value += 0.01
-        self.connect_handlers()
-        self.setup_widgets()
 
+        self.backend = open_backend()
+        self.outputs = []
+        self.display1 = None
+        self.display2 = None
+        self.temperature = 'Default'
+        self.default_config = path.join(CONFIG_DIR, 'settings')
+        self.tray_icon = None
+        self.tray_menu = None
+        self._quitting = False
+        self._shut_down = False
+        self._pending = set()
+
+        self.ddc_status = None
+        self.ddc_map = {}
+        self._probing = False
+        self.bridge = _Bridge()
+        self.bridge.ddc_probed.connect(self._on_ddc_probed)
+        self.bridge.message.connect(lambda m: self.statusBar().showMessage(m, 6000))
+        self.ddc_writer = ddc.DdcWriter(on_error=self.bridge.message.emit)
+
+        self.sliders = {
+            'p': [self.ui.primary_brightness, self.ui.primary_red,
+                  self.ui.primary_green, self.ui.primary_blue],
+            's': [self.ui.secondary_brightness, self.ui.secondary_red,
+                  self.ui.secondary_green, self.ui.secondary_blue],
+        }
+
+        # Apply slider changes once per event-loop pass (newest value wins).
+        self._apply_timer = QtCore.QTimer(self, singleShot=True, interval=0)
+        self._apply_timer.timeout.connect(self._apply_pending)
+        # Re-apply once after a slider is let go, so the final value sticks.
+        self._settle_timer = QtCore.QTimer(self, singleShot=True, interval=150)
+        self._settle_timer.timeout.connect(self._apply_all)
+        # Monitor changes arrive in bursts: handle them once.
+        self._rescan_timer = QtCore.QTimer(self, singleShot=True, interval=300)
+        self._rescan_timer.timeout.connect(self.rescan)
+
+        self.setup_default_directory()
+        self.setup_widgets()
+        self.connect_handlers()
+
+        # Monitor change notifications: RandR events from the X server (exact,
+        # free while idle) plus Qt's screen signals as a backup.
+        fd = self.backend.watch()
+        self._x_notifier = None
+        if fd is not None:
+            self._x_notifier = QtCore.QSocketNotifier(
+                fd, QtCore.QSocketNotifier.Read, self)
+            self._x_notifier.activated.connect(self._on_x_events)
+        for sig in (app.screenAdded, app.screenRemoved, app.primaryScreenChanged):
+            sig.connect(lambda *_: self._rescan_timer.start())
+
+        self.rescan()
         if path.exists(self.default_config):
             self.load_settings(self.default_config)
 
-        if self.ddcutil_Installed:
-            res = all(ele == "Invalid display" for ele in self.displayNames)
-            if not res:
-                self.ui.directControlBox.setEnabled(True)
-                self.ui.ddcutilsNotInstalled.setVisible(False)
-            else:
-                self.ui.ddcutilsNotInstalled.setText(
-                    "Laptop Displays Not Supported")
-
-        print(self.displayNames)
-
-        print(self.ddcutil_Installed)
-
-        self.canCloseToTray = False
-
         if QtWidgets.QSystemTrayIcon.isSystemTrayAvailable():
-            self.canCloseToTray = True
             self.setup_tray(parent)
+        self._start_ddc_probe()
 
+    # --------------------------------------------------------------- setup
     def setup_default_directory(self):
         """ Create default settings directory if it doesnt exist """
-        directory = '/home/{}/.config/' \
-                    'brightness_controller/' \
-            .format(getpass.getuser())
-        if not path.exists(directory):
+        if not path.exists(CONFIG_DIR):
             try:
-                makedirs(directory)
+                makedirs(CONFIG_DIR)
             except OSError as e:
                 self._show_error(str(e))
 
-    def closeEvent(self, event):
-        """ Override CloseEvent for system tray """
-        if not self.isVisible():
-            reply = QtWidgets.QMessageBox.question(self, 'Message',
-                                                   "Are you sure to quit?",
-                                                   QtWidgets.QMessageBox.Yes |
-                                                   QtWidgets.QMessageBox.No,
-                                                   QtWidgets.QMessageBox.No)
-            if reply == QtWidgets.QMessageBox.Yes:
-                event.accept()
-                sys.exit(self.APP.exec_())
-            else:
-                event.ignore()
-            return
-        else:
-            # fixes an odd event bug, the app never shows but prevents closing
-            self.show()
-            self.hide()
-            event.ignore()
-
-    def trayClose(self):
-        reply = QtWidgets.QMessageBox.question(self, 'Message',
-                                               "Are you sure to quit?",
-                                               QtWidgets.QMessageBox.Yes |
-                                               QtWidgets.QMessageBox.No,
-                                               QtWidgets.QMessageBox.No)
-        if reply == QtWidgets.QMessageBox.Yes:
-            sys.exit(self.APP.exec_())
-
-    def setup_tray(self, parent):
-        # Setup system tray
-        self.tray_menu = QtWidgets.QMenu(parent)
-
-        show_action = QtWidgets.QAction("Show", self,
-                                        statusTip="Show",
-                                        triggered=self.show)
-        quit_action = QtWidgets.QAction("Quit", self,
-                                        statusTip="Quit",
-                                        triggered=self.trayClose)
-        self.tray_menu.addAction(show_action)
-        self.tray_menu.addAction(quit_action)
-
-        icon = QtGui.QIcon()
-        # icon_path = "icons/brightness-controller.svg"
-        icon_path = rp.icon_path()
-        #     # icon_path = Filepath_handler.find_data_file(icon_path)
-        #     # icon_path =
-        #     # "/usr/share/icons/hicolor/scalable/apps/brightness-controller.svg"
-        #     icon_path = Filepath_handler.get_icon_path()
-        #     # print(icon_path)
-        icon.addPixmap(QtGui.QPixmap(icon_path), QtGui.QIcon.Normal,
-                       QtGui.QIcon.Off)
-
-        self.tray_icon = QtWidgets.QSystemTrayIcon(icon, self)
-        self.tray_icon.activated.connect(self._icon_activated)
-        self.tray_icon.setContextMenu(self.tray_menu)
-        self.tray_icon.show()
-
-    def _icon_activated(self, reason):
-        # can't seem to get double click?
-        if reason in (QtWidgets.QSystemTrayIcon.Trigger,
-                      QtWidgets.QSystemTrayIcon.DoubleClick):
-            print(reason, QtWidgets.QSystemTrayIcon.DoubleClick)
-            self.show()
-
     def setup_widgets(self):
-        """connects the form widgets with functions"""
+        """creates the help/about/license windows"""
         self.license_widget = LicenseForm()
-        self.license_widget.set_main_window(self)
         self.license_widget.hide()
-
         self.about_widget = AboutForm()
-        self.about_widget.set_main_window(self)
         self.about_widget.hide()
-
         self.help_widget = HelpForm()
-        self.help_widget.set_main_window(self)
         self.help_widget.hide()
-
-    def generate_dynamic_items(self):
-        """
-        manages widgets that may contain dynamic items.
-        """
-        self.generate_brightness_sources()
-
-    def generate_brightness_sources(self):
-        """
-        generates and assigns display sources to combo boxes
-        """
-        if self.no_of_connected_dev < 2:
-            self.ui.secondary_combo.addItem("Disabled")
-            self.ui.secondary_combo.setEnabled(False)
-            self.ui.primary_combobox.addItem("Disabled")
-            self.ui.primary_combobox.setEnabled(False)
-            return
-
-        if self.ddcutil_Installed:
-            for i in range(self.no_of_connected_dev):
-                self.ui.secondary_combo.addItem(self.displayNames[i])
-                self.ui.primary_combobox.addItem(self.displayNames[i])
-            pass
-        else:
-            for display in self.displays:
-                self.ui.secondary_combo.addItem(display)
-                self.ui.primary_combobox.addItem(display)
 
     def connect_handlers(self):
         """Connects the handlers of GUI widgets"""
-        self.ui.primary_brightness.setTracking(False)
-        self.ui.primary_brightness.valueChanged[int].connect(
-            self.change_value_pbr)
-        self.ui.primary_red.valueChanged[int]. \
-            connect(self.change_value_pr)
-        self.ui.primary_blue.valueChanged[int]. \
-            connect(self.change_value_pb)
-        self.ui.primary_green.valueChanged[int]. \
-            connect(self.change_value_pg)
-        self.ui.directControlBox.stateChanged.connect(self.directControlUpdate)
-        self.enable_secondary_widgets(False)
-
-        if self.no_of_connected_dev >= 2:
-            self.enable_secondary_widgets(True)
-            self.connect_secondary_widgets()
-            self.ui.secondary_combo.setCurrentIndex(1)
+        for side, sliders in self.sliders.items():
+            for s in sliders:
+                s.setTracking(True)
+                s.valueChanged.connect(lambda _v, sd=side: self._queue(sd))
+                s.sliderReleased.connect(self._settle_timer.start)
+        self.ui.directControlBox.toggled.connect(self.directControlUpdate)
 
         if path.exists(self.default_config):
             self.ui.actionClearDefault.setVisible(True)
-            self.ui.actionClearDefault.triggered.connect(
-                self.delete_default_settings)
-
-        self.ui.actionDefault.triggered.connect(
-            lambda: self.save_settings(True))
+        self.ui.actionClearDefault.triggered.connect(self.delete_default_settings)
+        self.ui.actionDefault.triggered.connect(lambda: self.save_settings(True))
 
         self.ui.comboBox.activated[str].connect(self.combo_activated)
-        self.ui.primary_combobox.activated[
-            str].connect(self.primary_source_combo_activated)
-        self.ui.secondary_combo.activated[
-            str].connect(self.secondary_source_combo_activated)
+        self.ui.primary_combobox.activated[int].connect(
+            lambda i: self._source_changed('p', i))
+        self.ui.secondary_combo.activated[int].connect(
+            lambda i: self._source_changed('s', i))
         self.ui.actionAbout.triggered.connect(self.show_about)
-        self.ui.actionExit.triggered.connect(self.close)
+        self.ui.actionExit.triggered.connect(self.confirm_quit)
         self.ui.actionHelp.triggered.connect(self.show_help)
         self.ui.actionLicense.triggered.connect(self.show_license)
-        self.ui.actionSave.triggered.connect(self.save_settings)
-        self.ui.actionLoad.triggered.connect(self.load_settings)
+        self.ui.actionSave.triggered.connect(lambda: self.save_settings())
+        self.ui.actionLoad.triggered.connect(lambda: self.load_settings())
 
-    def directControlUpdate(self, value):
-        if self.ui.directControlBox.isChecked():
-            self.ui.primary_brightness.setMaximum(100)
-            self.ui.primary_brightness.setValue(int(round(
-                (self.displayValues[0] / self.displayMaxes[0]) * 100)))
-            self.ui.primary_brightness.setFocusPolicy(Qt.NoFocus)
-            self.ui.primary_brightness.setTracking(False)
+    # ------------------------------------------------------------ monitors
+    def _on_x_events(self, *_):
+        if self.backend.drain_events():
+            self._rescan_timer.start()
 
-            print("Update: " + self.ui.primary_combobox.currentText())
+    def rescan(self):
+        """Re-detect monitors. Primary panel = the primary monitor, secondary
+        panel = the next one; sliders show what's currently in effect."""
+        self.backend.forget_crtcs()
+        before = [o.name for o in self.outputs]
+        self.outputs = self.backend.outputs()      # primary first
+        names = [o.name for o in self.outputs]
+        self.display1 = names[0] if names else None
+        self.display2 = names[1] if len(names) > 1 else None
 
-            if self.ui.primary_combobox.currentText() == "Invalid display":
-                self.ui.primary_brightness.setEnabled(False)
-
-            if self.no_of_displays > 1:
-                self.ui.secondary_brightness.setMaximum(100)
-                self.ui.secondary_brightness.setValue(int(round(
-                    (self.displayValues[1] / self.displayMaxes[1]) * 100)))
-                self.ui.secondary_brightness.setFocusPolicy(Qt.NoFocus)
-                self.ui.secondary_brightness.setTracking(False)
-
-                if self.ui.secondary_combo.currentText() == "Invalid display":
-                    self.ui.secondary_brightness.setEnabled(False)
-
-        else:
-            self.ui.primary_brightness.setMaximum(99)
-            self.ui.secondary_brightness.setMaximum(99)
-            self.ui.primary_brightness.setValue(99)
-            self.ui.secondary_brightness.setValue(99)
-            self.ui.primary_brightness.setFocusPolicy(Qt.StrongFocus)
-            self.ui.primary_brightness.setTracking(True)
-            self.ui.secondary_brightness.setFocusPolicy(Qt.StrongFocus)
-            self.ui.secondary_brightness.setTracking(True)
-
-            if self.no_of_displays == 1:
-                self.ui.primary_brightness.setEnabled(True)
+        for combo in (self.ui.primary_combobox, self.ui.secondary_combo):
+            combo.blockSignals(True)
+            combo.clear()
+            if len(names) < 2:
+                combo.addItem("Disabled")
+                combo.setEnabled(False)
             else:
-                self.ui.primary_brightness.setEnabled(True)
-                self.ui.secondary_brightness.setEnabled(True)
+                combo.addItems(names)
+                combo.setEnabled(True)
+            combo.blockSignals(False)
+        if len(names) >= 2:
+            self.ui.primary_combobox.setCurrentIndex(0)
+            self.ui.secondary_combo.setCurrentIndex(1)
+        self.enable_secondary_widgets(self.display2 is not None)
+
+        self._update_ddc()
+        self.load_sliders('p')
+        self.load_sliders('s')
+        if self.backend.drain_events():   # events queued during our queries
+            self._rescan_timer.start()
+        if before and set(names) != set(before) and shutil.which("ddcutil"):
+            self._start_ddc_probe()
+
+    def _display(self, side):
+        return self.display1 if side == 'p' else self.display2
+
+    def load_sliders(self, side):
+        """Show the values currently in effect, without re-applying them."""
+        name = self._display(side)
+        if name is None:
+            return
+        b, r, g, bl = self.backend.get(name)
+        mon = self._ddc_monitor(side)
+        values = [mon.percent if mon else to_slider(b),
+                  to_slider(r), to_slider(g), to_slider(bl)]
+        for s, v in zip(self.sliders[side], values):
+            s.blockSignals(True)
+            s.setValue(v)
+            s.blockSignals(False)
+
+    def _source_changed(self, side, index):
+        if index < 0 or index >= len(self.outputs):
+            return
+        if side == 'p':
+            self.display1 = self.outputs[index].name
+        else:
+            self.display2 = self.outputs[index].name
+        self._update_ddc()
+        self.load_sliders(side)
 
     def enable_secondary_widgets(self, boolean):
-        """
-        boolean - assigns boolean value to setEnabled(boolean)
-        """
-        self.ui.secondary_brightness.setEnabled(boolean)
-        self.ui.secondary_blue.setEnabled(boolean)
-        self.ui.secondary_red.setEnabled(boolean)
-        self.ui.secondary_green.setEnabled(boolean)
+        for s in self.sliders['s']:
+            s.setEnabled(boolean)
 
-    def connect_secondary_widgets(self):
-        """
-        connects the secondary widgets with functions
-        """
-        self.ui.secondary_brightness.setTracking(False)
-        self.ui.secondary_brightness.valueChanged[int]. \
-            connect(self.change_value_sbr)
-        self.ui.secondary_red.valueChanged[int]. \
-            connect(self.change_value_sr)
-        self.ui.secondary_blue.valueChanged[int]. \
-            connect(self.change_value_sb)
-        self.ui.secondary_green.valueChanged[int]. \
-            connect(self.change_value_sg)
+    # ------------------------------------------------------------ applying
+    def _queue(self, side):
+        self._pending.add(side)
+        if not self._apply_timer.isActive():
+            self._apply_timer.start()
 
-    def change_value_pbr(self):
-        """Changes Primary Display Brightness"""
-        if self.ui.directControlBox.isChecked():
+    def _apply_pending(self):
+        pending, self._pending = self._pending, set()
+        for side in pending:
+            self._apply(side)
+        self._on_x_events()
 
-            setValue = threading.Thread(target=self.directlySetMaxBrightness,
-                                        args=(
-                                            self.ui.primary_combobox.currentIndex() + 1,
-                                            self.ui.primary_brightness.value()))
+    def _apply_all(self):
+        self._apply('p')
+        self._apply('s')
 
-            setValue.start()
-
-            self.displayValues[self.ui.primary_combobox.currentIndex()] = int(
-                round(self.ui.primary_brightness.value() / 100 *
-                      self.displayMaxes[
-                          self.ui.primary_combobox.currentIndex()]))
-
+    def _apply(self, side):
+        name = self._display(side)
+        if name is None:
+            return
+        v = [s.value() for s in self.sliders[side]]
+        mon = self._ddc_monitor(side)
+        if mon is not None:
+            if v[0] != mon.percent:
+                self.ddc_writer.set(mon, v[0])
+            brightness = 1.0          # the monitor dims itself
         else:
-            value = self.ui.primary_brightness.value()
-            cmd_value = "xrandr\
-			--output %s \
-			--brightness %s\
-			--gamma %s:%s:%s" % \
-                        (self.display1,
-                         self.values[value],
-                         self.values[self.ui.primary_red.value()],
-                         self.values[self.ui.primary_green.value()],
-                         self.values[self.ui.primary_blue.value()])
-            Executor.execute_command(cmd_value)
+            brightness = from_slider(v[0])
+        self.backend.set(name, brightness, from_slider(v[1]),
+                         from_slider(v[2]), from_slider(v[3]))
 
-    def change_value_pr(self, value):
-        """Changes Primary Display Red ratio"""
-        cmd_value = "xrandr\
-		--output %s \
-		--brightness %s\
-		--gamma %s:%s:%s" % \
-                    (self.display1,
-                     self.values[self.ui.primary_brightness.value() - 1],
-                     self.values[value],
-                     self.values[self.ui.primary_green.value()],
-                     self.values[self.ui.primary_blue.value()])
-        Executor.execute_command(cmd_value)
+    # ------------------------------------------------------------------ DDC
+    def _ddc_monitor(self, side):
+        if not self.ui.directControlBox.isChecked():
+            return None
+        return self.ddc_map.get(self._display(side))
 
-    def change_value_pg(self, value):
-        """Changes Primary Display Green ratio"""
-        cmd_value = "xrandr\
-		--output %s \
-		--brightness %s\
-		--gamma %s:%s:%s" % \
-                    (self.display1,
-                     self.values[self.ui.primary_brightness.value() - 1],
-                     self.values[self.ui.primary_red.value()],
-                     self.values[value],
-                     self.values[self.ui.primary_blue.value()])
+    def _start_ddc_probe(self):
+        if self._probing:
+            return
+        if shutil.which("ddcutil") is None:
+            self._on_ddc_probed(ddc.probe())     # instant
+            return
+        self._probing = True
+        self.ui.ddcutilsNotInstalled.setText("Checking DDC support…")
+        self.ui.ddcutilsNotInstalled.setVisible(True)
 
-        Executor.execute_command(cmd_value)
+        def work():
+            try:
+                status = ddc.probe()
+            except Exception:
+                status = ddc.DdcStatus(False, "DDC check failed", [], "nomon")
+            self.bridge.ddc_probed.emit(status)
+        threading.Thread(target=work, daemon=True).start()
 
-    def change_value_pb(self, value):
-        """Changes Primary Display Blue ratio"""
-        cmd_value = "xrandr\
-		--output %s \
-		--brightness %s\
-		--gamma %s:%s:%s" % \
-                    (self.display1,
-                     self.values[self.ui.primary_brightness.value() - 1],
-                     self.values[self.ui.primary_red.value()],
-                     self.values[self.ui.primary_green.value()],
-                     self.values[value])
-        Executor.execute_command(cmd_value)
+    def _on_ddc_probed(self, status):
+        self._probing = False
+        self.ddc_status = status
+        self._update_ddc()
 
-    def change_value_sbr(self):
-        """
-        Changes Secondary Display Brightness
-        """
-
-        if self.ui.directControlBox.isChecked():
-
-            setValue = threading.Thread(target=self.directlySetMaxBrightness,
-                                        args=(
-                                            self.ui.secondary_combo.currentIndex() + 1,
-                                            self.ui.secondary_brightness.value()))
-
-            setValue.start()
-
-            self.displayValues[self.ui.secondary_combo.currentIndex()] = int(
-                round((self.ui.secondary_brightness.value() / 100 *
-                       self.displayMaxes[
-                           self.ui.secondary_combo.currentIndex()])))
-
-
+    def _update_ddc(self):
+        status = self.ddc_status
+        if status is None:
+            return
+        self.ddc_map = ddc.match(status.monitors, self.outputs) \
+            if status.available else {}
+        box, label = self.ui.directControlBox, self.ui.ddcutilsNotInstalled
+        if self.ddc_map:
+            box.setEnabled(True)
+            label.setVisible(False)
         else:
-            value = self.ui.secondary_brightness.value()
-            cmd_value = "xrandr\
-			--output %s \
-			--brightness %s\
-			--gamma %s:%s:%s" % \
-                        (self.display2,
-                         self.values[value - 1],
-                         self.values[self.ui.secondary_red.value()],
-                         self.values[self.ui.secondary_green.value()],
-                         self.values[self.ui.secondary_blue.value()])
-            Executor.execute_command(cmd_value)
+            if box.isChecked():
+                box.setChecked(False)
+            box.setEnabled(False)
+            label.setText(DDC_LABELS.get(status.code, DDC_LABELS["nomon"]))
+            label.setVisible(True)
+        self._ddc_slider_state()
 
-    def change_value_sr(self, value):
-        """Changes Secondary Display Red ratio"""
-        cmd_value = "xrandr\
-		--output %s \
-		--brightness %s\
-		--gamma %s:%s:%s" % \
-                    (self.display2,
-                     self.values[self.ui.secondary_brightness.value() - 1],
-                     self.values[value],
-                     self.values[self.ui.secondary_green.value()],
-                     self.values[self.ui.secondary_blue.value()])
-        Executor.execute_command(cmd_value)
+    def _ddc_slider_state(self):
+        on = self.ui.directControlBox.isChecked()
+        for side in ('p', 's'):
+            s = self.sliders[side][0]
+            has = self._display(side) in self.ddc_map
+            s.setMaximum(100 if on and has else 99)
+            if side == 's' and self.display2 is None:
+                continue
+            # As before: in DDC mode a monitor without DDC can't be dimmed here.
+            s.setEnabled(not on or has)
 
-    def change_value_sg(self, value):
-        """Changes Secondary Display Green ratio"""
-        cmd_value = "xrandr\
-		--output %s \
-		--brightness %s\
-		--gamma %s:%s:%s" % \
-                    (self.display2,
-                     self.values[self.ui.secondary_brightness.value() - 1],
-                     self.values[self.ui.secondary_red.value()],
-                     self.values[value],
-                     self.values[self.ui.secondary_blue.value()])
+    def directControlUpdate(self, on):
+        self._ddc_slider_state()
+        for side in ('p', 's'):
+            name = self._display(side)
+            if name is None:
+                continue
+            if not on and name in self.ddc_map:
+                # Back to software brightness, which DDC mode kept at 100%.
+                s = self.sliders[side][0]
+                s.blockSignals(True)
+                s.setValue(99)
+                s.blockSignals(False)
+            self.load_sliders(side)
+            self._apply(side)
 
-        Executor.execute_command(cmd_value)
-
-    def change_value_sb(self, value):
-        """Changes Primary Display Blue ratio"""
-        cmd_value = "xrandr\
-		--output %s \
-		--brightness %s\
-		--gamma %s:%s:%s" % \
-                    (self.display2,
-                     self.values[self.ui.secondary_brightness.value() - 1],
-                     self.values[self.ui.secondary_red.value()],
-                     self.values[self.ui.secondary_green.value()],
-                     self.values[value])
-        Executor.execute_command(cmd_value)
-
-    def changed_state(self, state):
-        if state == QtCore.Qt.Checked:
-            temp = self.display1
-            self.display1 = self.display2
-            self.display2 = temp
-        else:
-            temp = self.display1
-            self.display1 = self.display2
-            self.display2 = temp
-
-    def secondary_source_combo_activated(self, text):
-        """
-        assigns combo value to display
-        """
-        self.display2 = self.displays[
-            self.ui.secondary_combo.currentIndex()]  # text
-        print(self.ui.secondary_combo.currentText())
-        if self.ui.directControlBox.isChecked():
-            if self.ui.secondary_combo.currentText() == "Invalid display":
-                self.ui.secondary_brightness.setEnabled(False)
-                print("secondary disabled")
-            else:
-                self.ui.secondary_brightness.setEnabled(True)
-                print("secondary enabled")
-        else:
-            self.ui.secondary_brightness.setEnabled(True)
-
-    def primary_source_combo_activated(self, text):
-        """assigns combo value to display"""
-        self.display1 = self.displays[
-            self.ui.primary_combobox.currentIndex()]  # text
-
-        print(self.ui.primary_combobox.currentText())
-        if self.ui.directControlBox.isChecked():
-            if self.ui.primary_combobox.currentText() == "Invalid display":
-                self.ui.primary_brightness.setEnabled(False)
-                print("primary disabled")
-            else:
-                self.ui.primary_brightness.setEnabled(True)
-                print("primary enabled")
-        else:
-            self.ui.secondary_brightness.setEnabled(True)
-
+    # --------------------------------------------------------- temperature
     def combo_activated(self, text):
         """ Designates values to display and to sliders """
+        presets = {
+            'Default': [255, 255, 255],
+            '1900K Candle': [255, 147, 41],
+            '2600K 40W Tungsten': [255, 197, 143],
+            '2850K 100W Tungsten': [255, 214, 170],
+            '3200K Halogen': [255, 241, 224],
+            '5200K Carbon Arc': [255, 250, 244],
+            '5400K High Noon': [255, 255, 251],
+            '6000K Direct Sun': [255, 255, 255],
+            '7000K Overcast Sky': [201, 226, 255],
+            '20000K Clear Blue Sky': [64, 156, 255],
+        }
+        if text not in presets:
+            return
         self.temperature = text
-        if text == 'Default':
-            rgb = [255, 255, 255]
-            self.change_primary_sliders(rgb)
-            if self.no_of_connected_dev >= 2:
-                self.change_secondary_sliders(rgb)
-
-        elif text == '1900K Candle':
-            rgb = [255, 147, 41]
-            self.change_primary_sliders(rgb)
-            if self.no_of_connected_dev >= 2:
-                self.change_secondary_sliders(rgb)
-        elif text == '2600K 40W Tungsten':
-            rgb = [255, 197, 143]
-            self.change_primary_sliders(rgb)
-            if self.no_of_connected_dev >= 2:
-                self.change_secondary_sliders(rgb)
-        elif text == '2850K 100W Tungsten':
-            rgb = [255, 214, 170]
-            self.change_primary_sliders(rgb)
-            if self.no_of_connected_dev >= 2:
-                self.change_secondary_sliders(rgb)
-        elif text == '3200K Halogen':
-            rgb = [255, 241, 224]
-            self.change_primary_sliders(rgb)
-            if self.no_of_connected_dev >= 2:
-                self.change_secondary_sliders(rgb)
-        elif text == '5200K Carbon Arc':
-            rgb = [255, 250, 244]
-            self.change_primary_sliders(rgb)
-            if self.no_of_connected_dev >= 2:
-                self.change_secondary_sliders(rgb)
-        elif text == '5400K High Noon':
-            rgb = [255, 255, 251]
-            self.change_primary_sliders(rgb)
-            if self.no_of_connected_dev >= 2:
-                self.change_secondary_sliders(rgb)
-        elif text == '6000K Direct Sun':
-            rgb = [255, 255, 255]
-            self.change_primary_sliders(rgb)
-            if self.no_of_connected_dev >= 2:
-                self.change_secondary_sliders(rgb)
-        elif text == '7000K Overcast Sky':
-            rgb = [201, 226, 255]
-            self.change_primary_sliders(rgb)
-            if self.no_of_connected_dev >= 2:
-                self.change_secondary_sliders(rgb)
-        elif text == '20000K Clear Blue Sky':
-            rgb = [64, 156, 255]
-            self.change_primary_sliders(rgb)
-            if self.no_of_connected_dev >= 2:
-                self.change_secondary_sliders(rgb)
+        self.change_primary_sliders(presets[text])
+        if self.display2 is not None:
+            self.change_secondary_sliders(presets[text])
 
     def change_primary_sliders(self, rgb):
-        """
-        rgb - based on the rgb array, assign values to primary display sliders
-        and in turn changes primary display color
-        """
-        slider_r = int((rgb[0] * 100) / 255)
-        slider_g = int((rgb[1] * 100) / 255)
-        slider_b = int((rgb[2] * 100) / 255)
-
+        slider_r, slider_g, slider_b = (int((c * 100) / 255) for c in rgb)
         self.ui.primary_red.setValue(slider_r)
         self.ui.primary_green.setValue(slider_g)
         self.ui.primary_blue.setValue(slider_b)
 
     def change_secondary_sliders(self, rgb):
-        """
-        rgb - based on the rgb array, assign values to
-        secondary display sliders and in turn changes secondary display color
-        rgb is given in array from a range of 0 to 255
-        """
-        slider_r = int((rgb[0] * 100) / 255)
-        slider_g = int((rgb[1] * 100) / 255)
-        slider_b = int((rgb[2] * 100) / 255)
-
+        slider_r, slider_g, slider_b = (int((c * 100) / 255) for c in rgb)
         self.ui.secondary_red.setValue(slider_r)
         self.ui.secondary_green.setValue(slider_g)
         self.ui.secondary_blue.setValue(slider_b)
 
-    def change_secondary_sliders_in_rgb_0_99(self, br_rgb):
-        """
-        change slider values in rgb from a range of 0 to 99 value
-        for secondary monitor slider
-        """
-        self.ui.secondary_brightness.setValue(br_rgb[0])
-        self.ui.secondary_red.setValue(br_rgb[1])
-        self.ui.secondary_green.setValue(br_rgb[2])
-        self.ui.secondary_blue.setValue(br_rgb[3])
-
     def primary_sliders_in_rgb_0_99(self, br_rgb):
-        """
-        change slider values in rgb from a range of 0 to 99 value
-        for primary monitor sliders
-        """
-        self.ui.primary_brightness.setValue(br_rgb[0])
-        self.ui.primary_red.setValue(br_rgb[1])
-        self.ui.primary_green.setValue(br_rgb[2])
-        self.ui.primary_blue.setValue(br_rgb[3])
+        for s, v in zip(self.sliders['p'], br_rgb):
+            s.setValue(v)
 
     def secondary_sliders_in_rgb_0_99(self, br_rgb):
-        """
-        change slider values in rgb from a range of 0 to 99 value
-        for primary monitor sliders
-        """
-        self.ui.secondary_brightness.setValue(br_rgb[0])
-        self.ui.secondary_red.setValue(br_rgb[1])
-        self.ui.secondary_green.setValue(br_rgb[2])
-        self.ui.secondary_blue.setValue(br_rgb[3])
+        for s, v in zip(self.sliders['s'], br_rgb):
+            s.setValue(v)
 
+    # -------------------------------------------------------------- dialogs
     def show_about(self):
-        """ Shows the About widget"""
         self.about_widget.show()
 
     def show_license(self):
-        """ Shows the License widget"""
         self.license_widget.show()
 
     def show_help(self):
-        """ Shows the Help Widget"""
         self.help_widget.show()
 
+    def _show_error(self, message):
+        QtWidgets.QMessageBox.critical(self, 'Error', message)
+
+    # ------------------------------------------------------------- profiles
     def save_settings(self, default=False):
         """ save current primary and secondary display settings"""
         file_path = self.default_config if default else \
-            QtWidgets.QFileDialog.getSaveFileName()[
-                0]
-        # just a number. path.exists won't work in case it is a new file.
-        if len(file_path) > 5:
-            if default:
-                self.ui.actionClearDefault.setVisible(True)
-            try:
-                if self.no_of_connected_dev == 1:
-                    WriteConfig.write_primary_display(
-                        self.return_current_primary_settings(),
-                        file_path
-                    )
-                elif self.no_of_connected_dev >= 2:
-                    WriteConfig.write_both_display(
-                        self.return_current_primary_settings(),
-                        self.return_current_secondary_settings(),
-                        file_path
-                    )
-            except PermissionError:
-                self._show_error(
-                    "Does not have permission to write file at " + file_path)
-            except OSError:
-                self._show_error(
-                    "Does not have permission to write file at " + file_path)
-
-    def _show_error(self, message):
-        """ Shows an Error Message"""
-        QtWidgets.QMessageBox.critical(self, 'Error', message)
+            QtWidgets.QFileDialog.getSaveFileName()[0]
+        if not file_path:
+            return
+        if default:
+            self.ui.actionClearDefault.setVisible(True)
+        try:
+            if self.display2 is None:
+                WriteConfig.write_primary_display(
+                    self.return_current_primary_settings(), file_path)
+            else:
+                WriteConfig.write_both_display(
+                    self.return_current_primary_settings(),
+                    self.return_current_secondary_settings(), file_path)
+        except OSError:
+            self._show_error(
+                "Does not have permission to write file at " + file_path)
 
     def delete_default_settings(self):
-        """
-        delete default settings
-        """
         if path.exists(self.default_config):
             try:
                 remove(self.default_config)
                 self.ui.actionClearDefault.setVisible(False)
             except OSError as e:
                 self._show_error(str(e))
-        else:
-            return False
 
     def _load_temperature(self, text='Default'):
-        """
-        Load current temperature settings
-        """
         self.temperature = text
-        primary_temperature_index = self.ui.comboBox.findText(
-            text, QtCore.Qt.MatchFixedString)
-        if primary_temperature_index >= 0:
-            self.ui.comboBox.setCurrentIndex(primary_temperature_index)
+        index = self.ui.comboBox.findText(text, QtCore.Qt.MatchFixedString)
+        if index >= 0:
+            self.ui.comboBox.setCurrentIndex(index)
 
     def load_settings(self, location=None):
-        """
-        Load current primary and secondary display settings
-        """
+        """ Load current primary and secondary display settings """
         file_path = location or QtWidgets.QFileDialog.getOpenFileName()[0]
-        if path.exists(file_path):
-            loaded_settings = ReadConfig.read_configuration(file_path)
-            if len(loaded_settings) == 5:
-                self._load_temperature(loaded_settings[4])
-                self.primary_sliders_in_rgb_0_99(loaded_settings)
-            elif len(loaded_settings) == 11:
-                # checks just in case saved settings are for two displays,
-                # but loads when only one display is connected
-                if self.no_of_connected_dev == 1:
-                    self.primary_sliders_in_rgb_0_99(
-                        (loaded_settings[0],
-                         loaded_settings[1],
-                         loaded_settings[2],
-                         loaded_settings[3]))
-                    return
-                # sets reverse control
-                primary_source = loaded_settings[4]
-                secondary_source = loaded_settings[10]
-                self._load_temperature(loaded_settings[5])
-                primary_combo_index = self.ui.primary_combobox.findText(
-                    primary_source, QtCore.Qt.MatchFixedString)
-                second_combo_index = self.ui.secondary_combo.findText(
-                    secondary_source, QtCore.Qt.MatchFixedString)
-                if primary_combo_index >= 0:
-                    self.ui.primary_combobox.setCurrentIndex(
-                        primary_combo_index)
-                    self.primary_source_combo_activated(primary_source)
-                if second_combo_index >= 0:
-                    self.ui.secondary_combo.setCurrentIndex(second_combo_index)
-                    self.secondary_source_combo_activated(secondary_source)
-
-                self.primary_sliders_in_rgb_0_99(
-                    (loaded_settings[0],
-                     loaded_settings[1],
-                     loaded_settings[2],
-                     loaded_settings[3]))
-                # (99, 99, 99, 99, 'LVDS-1', 99, 38, 99, 99, 'VGA-1')
-
-                self.secondary_sliders_in_rgb_0_99(
-                    (loaded_settings[6],
-                     loaded_settings[7],
-                     loaded_settings[8],
-                     loaded_settings[9]))
+        if not file_path or not path.exists(file_path):
+            return
+        try:
+            loaded = ReadConfig.read_configuration(file_path)
+        except Exception as e:
+            self._show_error(f"Can't read {file_path}:\n{e}")
+            return
+        if len(loaded) == 5:
+            self._load_temperature(loaded[4])
+            self.primary_sliders_in_rgb_0_99(loaded[:4])
+        elif len(loaded) == 11:
+            if self.display2 is None:
+                self.primary_sliders_in_rgb_0_99(loaded[:4])
+                return
+            self._load_temperature(loaded[5])
+            for combo, side, source in ((self.ui.primary_combobox, 'p', loaded[4]),
+                                        (self.ui.secondary_combo, 's', loaded[10])):
+                index = combo.findText(source, QtCore.Qt.MatchFixedString)
+                if index >= 0:
+                    combo.setCurrentIndex(index)
+                    self._source_changed(side, index)
+            self.primary_sliders_in_rgb_0_99(loaded[:4])
+            self.secondary_sliders_in_rgb_0_99(loaded[6:10])
 
     def return_current_primary_settings(self):
-        """
-        return p_br_rgb(
-        primary_brightness,
-        primary_red,
-        primary_green,
-        primary_blue,
-        primary_display_name,
-        temperature
-        )
-        """
-        # p_br_rgb = []
-        p_br_rgb = [
-            self.ui.primary_brightness.value(),
-            self.ui.primary_red.value(),
-            self.ui.primary_green.value(),
-            self.ui.primary_blue.value(),
-            self.display1,
-            self.temperature
-        ]
-
-        return p_br_rgb
+        return [*(s.value() for s in self.sliders['p']), self.display1,
+                self.temperature]
 
     def return_current_secondary_settings(self):
-        """
-        return s_br_rgb(
-        secondary_brightness,
-        secondary_red,
-        secondary_green,
-        secondary_blue,
-        secondary_display_name,
-        temperature)
-        """
-        s_br_rgb = [
-            self.ui.secondary_brightness.value(),
-            self.ui.secondary_red.value(),
-            self.ui.secondary_green.value(),
-            self.ui.secondary_blue.value(),
-            self.display2,
-            self.temperature
-        ]
-        # s_br_rgb = []
-        # s_br_rgb.append(self.ui.secondary_brightness.value())
-        # s_br_rgb.append(self.ui.secondary_red.value())
-        # s_br_rgb.append(self.ui.secondary_green.value())
-        # s_br_rgb.append(self.ui.secondary_blue.value())
-        return s_br_rgb
+        return [*(s.value() for s in self.sliders['s']), self.display2,
+                self.temperature]
+
+    # -------------------------------------------------------- tray / window
+    def setup_tray(self, parent):
+        self.tray_menu = QtWidgets.QMenu(parent)
+        self.tray_menu.addAction("Show", self.show_and_focus)
+        self.tray_menu.addAction("Quit", self.confirm_quit)
+        icon = QtGui.QIcon()
+        icon.addPixmap(QtGui.QPixmap(rp.icon_path()), QtGui.QIcon.Normal,
+                       QtGui.QIcon.Off)
+        self.tray_icon = QtWidgets.QSystemTrayIcon(icon, self)
+        self.tray_icon.activated.connect(self._icon_activated)
+        self.tray_icon.setContextMenu(self.tray_menu)
+        self.tray_icon.show()
+
+    def _icon_activated(self, reason):
+        if reason in (QtWidgets.QSystemTrayIcon.Trigger,
+                      QtWidgets.QSystemTrayIcon.DoubleClick,
+                      QtWidgets.QSystemTrayIcon.MiddleClick):
+            self.show_and_focus()
+
+    def show_and_focus(self):
+        self.show()
+        self.setWindowState((self.windowState() & ~Qt.WindowMinimized)
+                            | Qt.WindowActive)
+        self.raise_()
+        self.activateWindow()
+        handle = self.windowHandle()
+        if handle is not None:
+            handle.requestActivate()
+
+    def confirm_quit(self):
+        reply = QtWidgets.QMessageBox.question(
+            self, 'Message', "Are you sure to quit?",
+            QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
+            QtWidgets.QMessageBox.No)
+        if reply == QtWidgets.QMessageBox.Yes:
+            self.quit_app()
+
+    def quit_app(self):
+        self._quitting = True
+        self.app.quit()
+
+    def closeEvent(self, event):
+        """Closing the window keeps the app in the tray (if there is one)."""
+        if self._quitting or self.tray_icon is None:
+            event.accept()
+            self.quit_app()
+        else:
+            event.ignore()
+            self.hide()
+
+    def shutdown(self):
+        """Runs once on every way out (Quit, Ctrl+C, SIGTERM, logout)."""
+        if self._shut_down:
+            return
+        self._shut_down = True
+        try:
+            self._apply_pending()
+            self.backend.flush()
+        finally:
+            if self.tray_icon is not None:
+                self.tray_icon.hide()
+                self.tray_icon.setContextMenu(None)
+                self.tray_icon.deleteLater()
+                self.tray_icon = None
+            for w in (self.license_widget, self.about_widget, self.help_widget):
+                w.close()
+            self.hide()
+            if self._x_notifier is not None:
+                self._x_notifier.setEnabled(False)
+            self.backend.close()
 
 
 class LicenseForm(QtWidgets.QWidget):
@@ -858,12 +574,9 @@ class LicenseForm(QtWidgets.QWidget):
         QtWidgets.QWidget.__init__(self, parent)
         self.ui = License_Ui_Form()
         self.ui.setupUi(self)
-        # self.connect_handlers()
         self.main_window = None
-        self.entry_id = None
 
     def set_main_window(self, main_win):
-        """assigns main_win as main_window"""
         self.main_window = main_win
 
 
@@ -875,10 +588,8 @@ class AboutForm(QtWidgets.QWidget):
         self.ui = About_Ui_Form()
         self.ui.setupUi(self)
         self.main_window = None
-        self.entry_id = None
 
     def set_main_window(self, main_win):
-        """assigns main_win as main_window"""
         self.main_window = main_win
 
 
@@ -890,29 +601,66 @@ class HelpForm(QtWidgets.QWidget):
         self.ui = Help_Ui_Form()
         self.ui.setupUi(self)
         self.main_window = None
-        self.entry_id = None
 
     def set_main_window(self, main_win):
-        """assigns main_win as main_window"""
         self.main_window = main_win
 
+
+def _install_signal_handlers(app, quit_app):
+    """Quit cleanly on Ctrl+C, SIGTERM and SIGHUP (tray icon removed)."""
+    rsock, wsock = socket.socketpair()
+    rsock.setblocking(False)
+    wsock.setblocking(False)
+    signal.set_wakeup_fd(wsock.fileno())
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, lambda *_: None)
+    notifier = QtCore.QSocketNotifier(rsock.fileno(), QtCore.QSocketNotifier.Read)
+
+    def on_signal():
+        try:
+            rsock.recv(64)
+        except OSError:
+            pass
+        quit_app()
+    notifier.activated.connect(on_signal)
+    app._signal_keepalive = (rsock, wsock, notifier)
+
+
+def _install_excepthook(window):
+    """Log errors in slots instead of aborting (which left a dead tray icon)."""
+    def hook(exc_type, exc, tb):
+        traceback.print_exception(exc_type, exc, tb)
+        try:
+            window.statusBar().showMessage(f"Error: {exc}", 8000)
+        except Exception:
+            pass
+    sys.excepthook = hook
+
+
 def main():
-    UUID = 'PHIR-HWOH-MEIZ-AHTA'
-    APP = QtSingleApplication(UUID, sys.argv)
-    if APP.isRunning():
-        sys.exit(0)
+    app = QtSingleApplication(APP_ID, sys.argv)
+    if app.isRunning():
+        app.sendMessage("show")
+        return 0
     if shutil.which("xrandr") is None:
         QtWidgets.QMessageBox.critical(
             None, "Brightness Controller",
             "xrandr was not found.\n\nInstall it (for example the "
             "'x11-xserver-utils' package on Debian/Ubuntu or 'xorg-xrandr' "
             "on Arch) and try again.")
-        sys.exit(1)
-    WINDOW = MyApplication()
-    WINDOW.APP = APP
-    APP.setActivationWindow(WINDOW)
-    WINDOW.show()
-    sys.exit(APP.exec_())
+        return 1
+    app.setQuitOnLastWindowClosed(False)
+    window = MyApplication(app)
+    app.setActivationWindow(window, activateOnMessage=False)
+    app.messageReceived.connect(lambda _msg: window.show_and_focus())
+    app.aboutToQuit.connect(window.shutdown)
+    _install_signal_handlers(app, window.quit_app)
+    _install_excepthook(window)
+    window.show()
+    code = app.exec_()
+    window.shutdown()
+    return code
+
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

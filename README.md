@@ -4,6 +4,24 @@ Fork of [LordAmit/Brightness](https://github.com/LordAmit/Brightness) 2.4, porte
 single project venv on Python 3.15.3. X11 only; changes software brightness and
 gamma through `xrandr`.
 
+## Fixes in this version (original interface unchanged)
+- The Primary panel controls the monitor your display settings mark as primary;
+  Secondary controls the next one (both can still be changed in the menus).
+- Monitors switched on/off, plugged in/out, moved or made primary are picked up
+  live.
+- Sliders open at the brightness and colours currently in effect.
+- Brightness changes go straight to the X server through libXrandr (installed
+  with xrandr): no xrandr process per slider step, so no lag, and no connector
+  re-probing (the likely cause of brief black screens).
+- Direct Control (DDC) can no longer crash the app. It's checked in the
+  background and only enabled when ddcutil 1.2+, i2c access and a DDC monitor
+  are available; the label under it says what's missing.
+- Clicking the tray icon shows the window in front, focused. Starting the app
+  again does the same.
+- Quitting in any way (File > Exit, tray Quit, Ctrl+C, SIGTERM, logout) always
+  removes the tray icon. Closing the window keeps it in the tray.
+- Nothing runs while idle.
+
 ## Requirements
 - An X11 session
 - `xrandr` (`x11-xserver-utils` on Debian/Ubuntu, `xorg-xrandr` on Arch, `xrandr` on Fedora)
