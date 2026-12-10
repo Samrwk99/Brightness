@@ -5,10 +5,11 @@
 #   ./install.sh --uninstall     remove it (your settings are kept)
 #
 # Options:
-#   --yes                  don't ask; DDC and autostart stay off unless asked for
+#   --yes                  don't ask; DDC stays off unless --ddc is given
 #   --ddc | --no-ddc       set up Direct Control (DDC): ddcutil + i2c access
-#   --autostart | --no-autostart   start in the tray when you log in
 #   --generic              skip the native package; copy into /usr/local instead
+#
+# Starting in the tray at login is a checkbox in the app itself.
 #
 # Run as your normal user: it uses sudo for the steps that need root.
 #
@@ -42,17 +43,15 @@ warn() { echo "[install.sh] warning: $*" >&2; }
 die() { echo "[install.sh] error: $*" >&2; exit 1; }
 
 # ---------------------------------------------------------------- options
-action=install yes=false ddc=ask autostart=ask force_generic=false
+action=install yes=false ddc=ask force_generic=false
 for arg in "$@"; do
     case "$arg" in
         --uninstall) action=uninstall ;;
         --yes|-y) yes=true ;;
         --ddc) ddc=yes ;;
         --no-ddc) ddc=no ;;
-        --autostart) autostart=yes ;;
-        --no-autostart) autostart=no ;;
         --generic) force_generic=true ;;
-        -h|--help) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown option: $arg (see --help)" ;;
     esac
 done
@@ -183,8 +182,8 @@ if [[ $action == uninstall ]]; then
         removed=true
     fi
     if [[ -f $AUTOSTART_FILE ]]; then
-        rm -f "$AUTOSTART_FILE"
-        log "removed autostart entry"
+        rm -f "$AUTOSTART_FILE"       # created by the app's "Start in the tray" checkbox
+        log "removed the login start entry"
     fi
     $removed && log "uninstalled (settings in ~/.config/brightness_controller kept)" \
              || log "$NAME is not installed"
@@ -463,29 +462,5 @@ case "$ddc" in
              setup_ddc
          fi ;;
 esac
-
-# ---------------------------------------------------------------- autostart
-want_autostart=false
-case "$autostart" in
-    yes) want_autostart=true ;;
-    ask) ask "Start Brightness Controller in the tray when you log in?" && want_autostart=true ;;
-esac
-if $want_autostart; then
-    mkdir -p "$(dirname "$AUTOSTART_FILE")"
-    cat > "$AUTOSTART_FILE" <<EOF
-[Desktop Entry]
-Type=Application
-Name=Brightness Controller
-Comment=Start Brightness Controller in the system tray
-Exec=$installed_cmd --tray
-Icon=$CMD
-Terminal=false
-X-GNOME-Autostart-enabled=true
-EOF
-    log "autostart enabled ($AUTOSTART_FILE)"
-elif [[ $autostart == no && -f $AUTOSTART_FILE ]]; then
-    rm -f "$AUTOSTART_FILE"
-    log "autostart disabled"
-fi
 
 log "done: $NAME $VERSION installed. Start it from your menu or run: $CMD"

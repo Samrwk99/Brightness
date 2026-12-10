@@ -19,6 +19,9 @@ and colour (gamma), and optionally its hardware brightness over DDC/CI.
 - **Reset all** sets every monitor back to full brightness, normal colours and the
   Default temperature. **Reset to default on exit** (off by default) does the same
   when the program quits.
+- **Start in the tray when I log in** (off by default) adds or removes a login
+  entry in `~/.config/autostart`. At login it waits for the panel's tray to
+  appear, and shows the window if there's no tray.
 - **Direct Control (DDC)** changes the monitor's real backlight via `ddcutil`
   (1.2 or newer). It's disabled, with a tooltip saying what's missing, until
   ddcutil, the i2c-dev module and a DDC-capable monitor are all available.
@@ -46,7 +49,10 @@ Run it as your normal user; it uses `sudo` for the install itself. It:
    also installs its dependencies. `ddcutil` is listed as optional.
 6. Checks the installed app (`brightness-controller --check`).
 7. Asks whether to set up Direct Control (DDC: installs ddcutil, enables the
-   i2c-dev module and i2c access) and whether to start in the tray at login.
+   i2c-dev module and i2c access).
+
+Starting in the tray when you log in is a checkbox in the app (**Start in the
+tray when I log in**, off by default).
 
 | Family (and derivatives) | Package | Installed with |
 |---|---|---|
@@ -64,8 +70,8 @@ inside), `/usr/bin/brightness-controller`, a menu entry and the icon. The packag
 replaces upstream's `brightness-controller` package. After installing, this
 folder can be deleted: the installed app doesn't need it or a system Python.
 
-Options: `--yes` (no questions; DDC and autostart stay off unless you add them),
-`--ddc` / `--no-ddc`, `--autostart` / `--no-autostart`, `--generic`.
+Options: `--yes` (no questions; DDC stays off unless you add `--ddc`),
+`--ddc` / `--no-ddc`, `--generic`.
 
 Runtime dependencies of the installed app (handled by the package): an X11
 session, `xrandr` 1.5+, libxcb, libGL/libEGL (libglvnd), fontconfig, a font and keyboard

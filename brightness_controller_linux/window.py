@@ -7,7 +7,7 @@ import threading
 from qtpy import QtCore, QtGui, QtWidgets
 from qtpy.QtCore import Qt, Signal
 
-from brightness_controller_linux import settings
+from brightness_controller_linux import autostart, settings
 from brightness_controller_linux.backend import ddc
 from brightness_controller_linux.backend.x11 import open_backend
 from brightness_controller_linux.ui.about import Ui_Form as About_Ui_Form
@@ -257,6 +257,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self.reset_on_exit.setChecked(bool(self.prefs.get("reset_on_exit", False)))
         self.reset_on_exit.toggled.connect(self._on_reset_on_exit)
         grid.addWidget(self.reset_on_exit, 1, 0, Qt.AlignLeft)
+
+        self.autostart_box = QtWidgets.QCheckBox("Start in the tray when I log in")
+        self.autostart_box.setToolTip(
+            "Start Brightness Controller hidden in the system tray when you "
+            "log in")
+        self.autostart_box.setChecked(autostart.is_enabled())
+        self.autostart_box.toggled.connect(self._on_autostart)
+        grid.addWidget(self.autostart_box, 2, 0, Qt.AlignLeft)
         self.setCentralWidget(central)
         self.statusBar()
 
@@ -559,7 +567,37 @@ class MainWindow(QtWidgets.QMainWindow):
         except OSError as e:
             self.statusBar().showMessage(f"Couldn't save preference: {e}", 6000)
 
+    def _on_autostart(self, on: bool):
+        try:
+            autostart.enable() if on else autostart.disable()
+        except OSError as e:
+            self.statusBar().showMessage(f"Couldn't change login start: {e}", 8000)
+            self.autostart_box.blockSignals(True)
+            self.autostart_box.setChecked(autostart.is_enabled())
+            self.autostart_box.blockSignals(False)
+
     # ------------------------------------------------------- tray / window
+    def start_in_tray(self, wait_seconds: int = 15):
+        """Start hidden in the tray. At login the panel's tray can appear a
+        little after us: wait for it, and show the window if it never does."""
+        if self.tray is not None:
+            return
+        self._tray_wait = 0
+
+        def poll():
+            self._tray_wait += 1
+            if QtWidgets.QSystemTrayIcon.isSystemTrayAvailable():
+                self._tray_timer.stop()
+                self._setup_tray()
+                if self.tray is None:
+                    self.show()
+            elif self._tray_wait >= wait_seconds:
+                self._tray_timer.stop()
+                self.show()        # no tray: don't leave the app invisible
+        self._tray_timer = QtCore.QTimer(self, interval=1000)
+        self._tray_timer.timeout.connect(poll)
+        self._tray_timer.start()
+
     def _setup_tray(self):
         self.tray = None
         if not QtWidgets.QSystemTrayIcon.isSystemTrayAvailable():

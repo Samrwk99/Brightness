@@ -108,8 +108,8 @@ def main():
     _install_signal_handlers(app, window.quit_app)
     _install_excepthook(window)
 
-    if args.tray and window.tray is not None:
-        pass                             # start hidden; the tray icon shows it
+    if args.tray:
+        window.start_in_tray()           # hidden; waits for the tray if needed
     else:
         window.show()
     code = app.exec_()
