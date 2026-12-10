@@ -12,6 +12,8 @@ and colour (gamma), and optionally its hardware brightness over DDC/CI.
   model and connector name.
 - A colour temperature menu for **all monitors** at once (shows **Mixed** when
   they differ).
+- With more monitors than fit on the screen, a horizontal scrollbar appears under
+  the panels (starting at the left); otherwise the window just fits them.
 - Follows your display settings live: monitors switched on/off, plugged in/out,
   moved, or a new primary all update the panels straight away, and each
   monitor's settings stay with that monitor.

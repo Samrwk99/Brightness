@@ -207,8 +207,20 @@ class MainWindow(QtWidgets.QMainWindow):
         central = QtWidgets.QWidget()
         grid = QtWidgets.QGridLayout(central)
         grid.setSizeConstraint(QtWidgets.QLayout.SetFixedSize)
-        self.panels_row = QtWidgets.QHBoxLayout()
-        grid.addLayout(self.panels_row, 0, 0)
+        # Panels sit in a horizontal scroll area. It's sized to fit them
+        # exactly (no scrollbar, looks as before) unless they're wider than
+        # the screen; then it's capped and a scrollbar appears under them.
+        self.panels_widget = QtWidgets.QWidget()
+        self.panels_row = QtWidgets.QHBoxLayout(self.panels_widget)
+        self.panels_row.setContentsMargins(0, 0, 0, 0)
+        self.scroll = QtWidgets.QScrollArea()
+        self.scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.scroll.setWidget(self.panels_widget)
+        grid.addWidget(self.scroll, 0, 0)
+        self._side_layout_grid = grid
 
         self.no_monitors = QtWidgets.QLabel(
             "No adjustable monitors found.\nIs this an X11 session?")
@@ -342,8 +354,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if not self.outputs:
             self.panels_row.addWidget(self.no_monitors)
         self._update_all_temperature()
-        # Shrink/grow the window to fit the panels once the layout settles.
-        QtCore.QTimer.singleShot(0, self.adjustSize)
+        # Fit the window to the panels (or the screen) once the layout settles,
+        # starting scrolled to the left.
+        QtCore.QTimer.singleShot(0, lambda: self.fit_to_screen(scroll_left=True))
         self._apply_ddc_mapping()
         # Events that arrived while we were querying sit in Xlib's queue
         # without waking the socket notifier: handle them now.
@@ -618,6 +631,45 @@ class MainWindow(QtWidgets.QMainWindow):
                       QtWidgets.QSystemTrayIcon.DoubleClick,
                       QtWidgets.QSystemTrayIcon.MiddleClick):
             self.show_and_focus()
+
+    def fit_to_screen(self, scroll_left: bool = False):
+        """Size the panel area to its content, capped to the current screen."""
+        self.panels_widget.adjustSize()
+        content = self.panels_widget.sizeHint()
+        screen = self.windowHandle().screen() if self.windowHandle() else None
+        screen = screen or QtWidgets.QApplication.primaryScreen()
+        avail = screen.availableGeometry().width() if screen else 10 ** 6
+        # The window frame and the Advanced column have to fit too.
+        frame = max(self.frameGeometry().width() - self.geometry().width(), 16)
+        room = max(200, avail - frame - self._side_width())
+        bar = self.scroll.horizontalScrollBar().sizeHint().height()
+        if content.width() <= room:
+            self.scroll.setFixedSize(content.width(), content.height())
+        else:
+            self.scroll.setFixedSize(room, content.height() + bar)
+        if scroll_left:
+            self.scroll.horizontalScrollBar().setValue(0)
+        # Let the layout take the new size first, then fit the window to it.
+        self.centralWidget().layout().activate()
+        self.adjustSize()
+        QtCore.QTimer.singleShot(0, self.adjustSize)
+
+    def _side_width(self) -> int:
+        """Width of everything beside the panels (Advanced column + spacing)."""
+        grid = self._side_layout_grid
+        side = grid.itemAtPosition(0, 1)
+        m = grid.contentsMargins()
+        return (side.sizeHint().width() if side else 0) + grid.horizontalSpacing() \
+            + m.left() + m.right()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        handle = self.windowHandle()
+        if handle is not None and not getattr(self, "_screen_hooked", False):
+            self._screen_hooked = True
+            # Moved to a screen of another size: fit again.
+            handle.screenChanged.connect(lambda *_: self.fit_to_screen())
+            QtCore.QTimer.singleShot(0, self.fit_to_screen)
 
     def show_and_focus(self):
         self.show()
