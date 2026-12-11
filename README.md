@@ -111,6 +111,13 @@ Notes per family:
   automatically by `install.sh`, `run.sh` and `build.sh`). DDC is set up in
   `configuration.nix`; install.sh prints the lines to add.
 
+Tested (install, check, window, clean exit, reinstall, uninstall) on Debian 13,
+Arch, Fedora 43, openSUSE Tumbleweed, Gentoo, Void and NixOS with Qt6
+(ready-made); Alpine 3.25 and Void musl with Qt6 built against the distro's Qt;
+Slackware 15.0 with Qt5, picked by itself because its glibc (2.33) is too old
+for the ready-made Qt6. Note: building Qt5 against a distro's Qt doesn't work
+with Python 3.15 (PyQt5's source predates it); the ready-made Qt5 does.
+
 Installed files: `/usr/lib/brightness-controller-x11/` (the app, with Python and Qt
 inside), `/usr/bin/brightness-controller`, a menu entry and the icon. The package
 replaces upstream's `brightness-controller` package. After installing, this
