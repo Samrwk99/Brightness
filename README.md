@@ -97,6 +97,8 @@ is bundled.
 ./run.sh            # sets up anything missing, then starts the app
 ./run.sh --reset    # set every display back to default brightness and colours
 ./run.sh --setup    # only set up .venv (used by build.sh)
+./run.sh --qt5      # use Qt5 / Qt6 from now on; --qt-auto chooses again
+./run.sh --qt6
 ```
 Everything lives in `.venv/` in this folder; nothing is installed elsewhere and no root
 is needed (except, once, any missing build packages). `run.sh` sets up what's missing,
@@ -107,11 +109,16 @@ then reuses it after checking it:
    and built once by `scripts/install_python.sh` (a few minutes, without Python's own
    test suite). Reused only if it runs, has its key modules and was built with the
    current settings (recorded in `.venv/python/.build-info`); otherwise rebuilt.
-2. **The venv in `.venv/`.** Created around that Python, with the exact package
-   versions in `requirements.lock`; every file is checked against its recorded hash.
-   Uses uv if installed (faster), otherwise pip. Rebuilt automatically if it's broken,
-   or `requirements.lock` or the Python build changed.
-3. **The app**, started from `.venv`.
+2. **Qt6 or Qt5.** Qt6 by default. Qt5 when this system can't run Qt6: its
+   ready-made packages need glibc 2.34 or newer (x86_64; 2.39 on aarch64), or
+   Qt6's X11 libraries are missing while Qt5's are installed (run.sh says which).
+   The venv keeps its Qt until you pass `--qt6`, `--qt5` or `--qt-auto`.
+3. **The venv in `.venv/`.** Created around that Python, with the exact package
+   versions in `requirements-qt6.lock` (or `requirements-qt5.lock`); every file is
+   checked against its recorded hash. Uses uv if installed (faster), otherwise pip.
+   Rebuilt automatically if it's broken, or the lock file, the Qt or the Python
+   build changed.
+4. **The app**, started from `.venv`.
 
 `run.sh` works from any folder (or through a symlink). Delete `.venv/` to start
 completely fresh. To change Python version, edit `.python-version` and add its
@@ -121,7 +128,7 @@ The app checks its dependencies before starting and lists anything missing:
 ```
 brightness-controller --check     # check only; exit 0 = all good
 brightness-controller --tray      # start hidden in the tray
-brightness-controller --version
+brightness-controller --version   # also shows the Qt in use
 ```
 
 ## Build a standalone program
@@ -144,10 +151,10 @@ when something changed.
 ## Develop
 ```bash
 scripts/lock.sh            # after editing dependencies in pyproject.toml: updates
-                           # uv.lock + requirements.lock + requirements-build.lock
-uv sync                    # add dev tools (pytest, pyinstaller) to .venv
+                           # uv.lock + requirements-qt6.lock + requirements-qt5.lock
+                           # + requirements-build.lock
+uv sync --extra qt6        # add dev tools (pytest, pyinstaller) to .venv
 uv run pytest              # tests
-scripts/build_ui.sh        # regenerate ui/*.py after editing the .ui files
 scripts/compare_toolkits.sh [--qt5ct]
                            # Qt5 / Qt6 / GTK sample windows side by side, to
                            # compare themes, fonts and scaling

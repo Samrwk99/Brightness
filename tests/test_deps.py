@@ -27,7 +27,28 @@ def test_report_exit_codes(monkeypatch, capsys):
 
 
 def test_missing_library_is_reported(monkeypatch):
-    monkeypatch.setattr(deps, "SOURCE_LIBS", {"libdefinitely-missing.so.9": "test"})
+    monkeypatch.setattr(deps, "SOURCE_LIBS",
+                        {qt: {"libdefinitely-missing.so.9": "test"} for qt in deps.QTS})
     monkeypatch.setattr(deps.sys, "frozen", False, raising=False)
     missing, _session, _notes = deps.check()
     assert any("libdefinitely-missing.so.9" in m for m in missing)
+
+
+def test_qt_choice(monkeypatch):
+    monkeypatch.setattr(deps.os, "uname", lambda: type("U", (), {"machine": "x86_64"})())
+    monkeypatch.setattr(deps, "glibc_version", lambda: (2, 39))
+    assert deps.choose_qt() == ("qt6", "")
+    assert deps.choose_qt("qt5") == ("qt5", "")
+    monkeypatch.setattr(deps, "glibc_version", lambda: (2, 31))      # Debian 11
+    qt, why = deps.choose_qt()
+    assert qt == "qt5" and "2.34" in why
+    assert deps.choose_qt("qt6")[0] is None
+    monkeypatch.setattr(deps, "glibc_version", lambda: None)         # musl
+    assert deps.choose_qt()[0] is None
+
+
+def test_source_packages_per_qt():
+    for family in ("debian", "arch", "fedora", "opensuse"):
+        six, five = deps.SOURCE_PACKAGES["qt6"][family], deps.SOURCE_PACKAGES["qt5"][family]
+        assert len(six) == len(set(six)) and len(five) == len(set(five))
+        assert set(six) != set(five)

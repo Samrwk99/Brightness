@@ -28,11 +28,22 @@ BUNDLE_LIBS = {
     "libEGL.so.1": "EGL library (libglvnd)",
 }
 
-# When running from source (run.sh), Qt's X11 support uses these from the system.
-SOURCE_LIBS = {
+# Qt binding: Qt6 by default, Qt5 where Qt6 can't run. Each venv and each
+# build has exactly one of them.
+QTS = ("qt6", "qt5")
+DEFAULT_QT = "qt6"
+QT_MODULE = {"qt6": "PyQt6", "qt5": "PyQt5"}
+# Oldest glibc the PyQt wheels run on, per CPU (none listed: no wheels).
+QT_GLIBC = {
+    "qt6": {"x86_64": (2, 34), "aarch64": (2, 39)},
+    "qt5": {"x86_64": (2, 17)},
+}
+
+# When running from source (run.sh), Qt's X11 support uses these from the
+# system; a build bundles them (so they must be installed to build).
+_COMMON_LIBS = {
     "libX11.so.6": "X11 library (libX11)",
     "libX11-xcb.so.1": "X11/xcb bridge (libX11-xcb)",
-    "libXext.so.6": "X11 extensions (libXext)",
     "libxcb.so.1": "X11 client library (libxcb)",
     "libxcb-icccm.so.4": "xcb-util-wm (icccm)",
     "libxcb-image.so.0": "xcb-util-image",
@@ -44,7 +55,6 @@ SOURCE_LIBS = {
     "libxcb-shm.so.0": "xcb shm",
     "libxcb-sync.so.1": "xcb sync",
     "libxcb-xfixes.so.0": "xcb xfixes",
-    "libxcb-xinerama.so.0": "xcb xinerama",
     "libxcb-xkb.so.1": "xcb xkb",
     "libxkbcommon.so.0": "xkbcommon",
     "libxkbcommon-x11.so.0": "xkbcommon-x11",
@@ -56,34 +66,123 @@ SOURCE_LIBS = {
     "libglib-2.0.so.0": "GLib",
     "libgthread-2.0.so.0": "GLib threads",
     "libgssapi_krb5.so.2": "Kerberos GSSAPI (krb5, used by Qt's network module)",
+    "libz.so.1": "zlib",
+}
+SOURCE_LIBS = {
+    "qt6": {**_COMMON_LIBS,
+            "libxcb-cursor.so.0": "xcb-util-cursor",
+            "libxcb-util.so.1": "xcb-util",
+            "libzstd.so.1": "zstd",
+            "libbrotlidec.so.1": "brotli"},
+    "qt5": {**_COMMON_LIBS,
+            "libXext.so.6": "X11 extensions (libXext)",
+            "libxcb-xinerama.so.0": "xcb xinerama"},
 }
 
-# Packages providing SOURCE_LIBS, per family. Needed to run from source and
-# to build: the build bundles these, so the built app doesn't need them.
-SOURCE_PACKAGES = {
-    "debian": ["libx11-6", "libx11-xcb1", "libxext6", "libxcb1", "libxcb-icccm4",
+# Packages providing SOURCE_LIBS, per Qt and family. Needed to run from source
+# and to build; the built app doesn't need them (they're bundled).
+_SOURCE_COMMON = {
+    "debian": ["libx11-6", "libx11-xcb1", "libxcb1", "libxcb-icccm4",
                "libxcb-image0", "libxcb-keysyms1", "libxcb-randr0",
                "libxcb-render-util0", "libxcb-render0", "libxcb-shape0",
-               "libxcb-shm0", "libxcb-sync1", "libxcb-xfixes0",
-               "libxcb-xinerama0", "libxcb-xkb1", "libxkbcommon0",
-               "libxkbcommon-x11-0", "libfontconfig1", "libfreetype6", "libgl1",
-               "libegl1", "libdbus-1-3", "libglib2.0-0", "libgssapi-krb5-2"],
-    "arch": ["libx11", "libxext", "libxcb", "xcb-util-wm", "xcb-util-image",
+               "libxcb-shm0", "libxcb-sync1", "libxcb-xfixes0", "libxcb-xkb1",
+               "libxkbcommon0", "libxkbcommon-x11-0", "libfontconfig1",
+               "libfreetype6", "libgl1", "libegl1", "libdbus-1-3",
+               "libglib2.0-0", "libgssapi-krb5-2"],
+    "arch": ["libx11", "libxcb", "xcb-util-wm", "xcb-util-image",
              "xcb-util-keysyms", "xcb-util-renderutil", "libxkbcommon",
              "libxkbcommon-x11", "fontconfig", "freetype2", "libglvnd", "dbus",
              "glib2", "krb5"],
-    "fedora": ["libX11", "libX11-xcb", "libXext", "libxcb", "xcb-util-wm",
+    "fedora": ["libX11", "libX11-xcb", "libxcb", "xcb-util-wm",
                "xcb-util-image", "xcb-util-keysyms", "xcb-util-renderutil",
                "libxkbcommon", "libxkbcommon-x11", "fontconfig", "freetype",
                "libglvnd-glx", "libglvnd-egl", "dbus-libs", "glib2", "krb5-libs"],
-    "opensuse": ["libX11-6", "libX11-xcb1", "libXext6", "libxcb1", "libxcb-icccm4",
+    "opensuse": ["libX11-6", "libX11-xcb1", "libxcb1", "libxcb-icccm4",
                  "libxcb-image0", "libxcb-keysyms1", "libxcb-randr0",
                  "libxcb-render-util0", "libxcb-render0", "libxcb-shape0",
-                 "libxcb-shm0", "libxcb-sync1", "libxcb-xfixes0",
-                 "libxcb-xinerama0", "libxcb-xkb1", "libxkbcommon0",
-                 "libxkbcommon-x11-0", "libfontconfig1", "libfreetype6", "libglvnd",
-                 "libdbus-1-3", "libglib-2_0-0", "libgthread-2_0-0", "krb5"],
+                 "libxcb-shm0", "libxcb-sync1", "libxcb-xfixes0", "libxcb-xkb1",
+                 "libxkbcommon0", "libxkbcommon-x11-0", "libfontconfig1",
+                 "libfreetype6", "libglvnd", "libdbus-1-3", "libglib-2_0-0",
+                 "libgthread-2_0-0", "krb5"],
 }
+_SOURCE_EXTRA = {
+    "qt6": {"debian": ["libxcb-cursor0", "libxcb-util1", "libzstd1", "libbrotli1"],
+            "arch": ["xcb-util-cursor", "xcb-util", "zstd", "brotli"],
+            "fedora": ["xcb-util-cursor", "xcb-util", "libzstd", "libbrotli"],
+            "opensuse": ["libxcb-cursor0", "libxcb-util1", "libzstd1",
+                         "libbrotlidec1"]},
+    "qt5": {"debian": ["libxext6", "libxcb-xinerama0"],
+            "arch": ["libxext"],
+            "fedora": ["libXext"],
+            "opensuse": ["libXext6", "libxcb-xinerama0"]},
+}
+SOURCE_PACKAGES = {qt: {fam: pkgs + _SOURCE_EXTRA[qt].get(fam, [])
+                        for fam, pkgs in _SOURCE_COMMON.items()}
+                   for qt in QTS}
+
+
+def glibc_version() -> tuple[int, ...] | None:
+    """glibc version, or None (musl or another C library)."""
+    try:
+        v = os.confstr("CS_GNU_LIBC_VERSION") or ""
+    except (ValueError, OSError):
+        return None
+    m = re.search(r"glibc (\d+)\.(\d+)", v)
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def qt_supported(qt: str) -> tuple[bool, str]:
+    """Can this Qt's prebuilt packages (wheels) run here? (ok, reason)"""
+    machine = os.uname().machine
+    need = QT_GLIBC[qt].get(machine)
+    name = "Qt6" if qt == "qt6" else "Qt5"
+    if need is None:
+        return False, f"{name} has no ready-made packages for {machine}"
+    have = glibc_version()
+    if have is None:
+        return False, f"{name}'s ready-made packages need glibc (this system uses another C library)"
+    if have < need:
+        return False, (f"{name} needs glibc {_fmt(need)} or newer, "
+                       f"this system has {_fmt(have)}")
+    return True, ""
+
+
+def choose_qt(requested: str = "auto") -> tuple[str | None, str]:
+    """(qt, message). requested: auto, qt6 or qt5. qt is None if impossible."""
+    if requested in QTS:
+        ok, why = qt_supported(requested)
+        return (requested, "") if ok else (None, why)
+    ok6, why6 = qt_supported("qt6")
+    if ok6:
+        return "qt6", ""
+    ok5, why5 = qt_supported("qt5")
+    if ok5:
+        return "qt5", f"{why6}: using Qt5"
+    return None, f"{why6}; {why5}"
+
+
+def current_qt() -> str:
+    """The Qt binding of this program (installed in this venv, or bundled).
+    Found without importing Qt, so it works when Qt can't load."""
+    import importlib.util
+    api = os.environ.get("QT_API", "").lower()
+    found = [qt for qt in QTS if importlib.util.find_spec(QT_MODULE[qt]) is not None]
+    for qt in found:
+        if api == QT_MODULE[qt].lower():
+            return qt
+    return found[0] if found else DEFAULT_QT
+
+
+def qt_description() -> str:
+    """e.g. 'Qt 6.12.1 (PyQt6)'; works even if Qt can't load."""
+    qt = current_qt()
+    os.environ.setdefault("QT_API", QT_MODULE[qt].lower())
+    try:
+        from qtpy import API_NAME, QtCore
+        return f"Qt {QtCore.qVersion()} ({API_NAME})"
+    except Exception as e:                    # noqa: BLE001 - report, don't crash
+        return f"{QT_MODULE[qt]} (can't load: {e})"
+
 
 # C library parts: always present, never listed.
 LIBC = {"libc.so.6", "libm.so.6", "libdl.so.2", "libpthread.so.0", "librt.so.1",
@@ -136,8 +235,8 @@ def _built_app_libs() -> dict[str, str]:
             names = [l.strip() for l in f if l.strip()]
     except OSError:
         return dict(BUNDLE_LIBS)
-    return {n: BUNDLE_LIBS.get(n, SOURCE_LIBS.get(n, "system library"))
-            for n in names}
+    known = {**SOURCE_LIBS["qt5"], **SOURCE_LIBS["qt6"]}
+    return {n: BUNDLE_LIBS.get(n, known.get(n, "system library")) for n in names}
 
 
 def missing_libs(libs) -> list[str]:
@@ -153,7 +252,8 @@ def missing_libs(libs) -> list[str]:
 def check() -> tuple[list[str], list[str], list[str]]:
     """Returns (missing, session_problems, notes)."""
     missing, session, notes = [], [], []
-    libs = _built_app_libs() if getattr(sys, "frozen", False) else SOURCE_LIBS
+    libs = _built_app_libs() if getattr(sys, "frozen", False) \
+        else SOURCE_LIBS[current_qt()]
     for soname in missing_libs(libs):
         missing.append(f"{soname:24} {libs[soname]}")
     if not shutil.which("xrandr"):
@@ -201,25 +301,41 @@ def report(verbose: bool) -> int:
 
 
 def main(argv=None) -> int:
-    """install.sh helper: python -m brightness_controller_linux.deps <query> <family>"""
+    """Helper for the scripts: python -m brightness_controller_linux.deps <query> ..."""
     argv = argv if argv is not None else sys.argv[1:]
-    if len(argv) == 2 and argv[0] == "packages":
-        print(" ".join(RUNTIME_PACKAGES.get(argv[1], [])))
-    elif len(argv) == 2 and argv[0] == "source-packages":
-        print(" ".join(SOURCE_PACKAGES.get(argv[1], [])))
-    elif argv == ["build-check"]:
+    cmd, args = (argv[0], argv[1:]) if argv else ("", [])
+    if cmd == "packages" and len(args) == 1:
+        print(" ".join(RUNTIME_PACKAGES.get(args[0], [])))
+    elif cmd == "source-packages" and len(args) == 2 and args[1] in QTS:
+        print(" ".join(SOURCE_PACKAGES[args[1]].get(args[0], [])))
+    elif cmd == "build-check" and len(args) <= 1:
         # Libraries Qt needs at build time (to load and to be bundled).
-        miss = missing_libs(SOURCE_LIBS)
+        qt = args[0] if args else current_qt()
+        miss = missing_libs(SOURCE_LIBS[qt])
         for m in miss:
-            print(f"  - {m:24} {SOURCE_LIBS[m]}")
+            print(f"  - {m:24} {SOURCE_LIBS[qt][m]}")
         return 1 if miss else 0
-    elif argv == ["version"]:
+    elif cmd == "choose-qt" and len(args) <= 1:
+        # prints the Qt to use; reason (if any) on stderr; exit 1 if none
+        qt, why = choose_qt(args[0] if args else "auto")
+        if why:
+            print(why, file=sys.stderr)
+        if qt is None:
+            return 1
+        print(qt)
+    elif cmd == "qt-supported" and len(args) == 1 and args[0] in QTS:
+        ok, why = qt_supported(args[0])
+        if not ok:
+            print(why, file=sys.stderr)
+        return 0 if ok else 1
+    elif cmd == "version" and not args:
         print(VERSION)
-    elif argv == ["name"]:
+    elif cmd == "name" and not args:
         print(PACKAGE)
     else:
-        print("usage: deps.py packages|source-packages <family> | build-check "
-              "| version | name", file=sys.stderr)
+        print("usage: deps.py packages <family> | source-packages <family> <qt> |\n"
+              "       build-check [qt] | choose-qt [auto|qt6|qt5] | qt-supported <qt> |\n"
+              "       version | name", file=sys.stderr)
         return 2
     return 0
 
