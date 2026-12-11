@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-from qtpy.QtCore import Signal, QTextStream, Qt
+from qtpy.QtCore import Signal, Qt
 # from qtpy.QtGui import *
 from qtpy.QtNetwork import QLocalSocket, QLocalServer
 from qtpy.QtWidgets import QApplication
@@ -45,16 +45,12 @@ class QtSingleApplication(QApplication):
         self._outSocket.connectToServer(self._id)
         self._isRunning = self._outSocket.waitForConnected()
 
-        if self._isRunning:
-            # Yes, there is.
-            self._outStream = QTextStream(self._outSocket)
-            self._outStream.setCodec('UTF-8')
-        else:
+        # Messages are UTF-8 lines written straight to the socket (QTextStream's
+        # setCodec is gone in Qt6; this works the same with Qt5 and Qt6).
+        self._inSocket = None
+        if not self._isRunning:
             # No, there isn't.
             self._outSocket = None
-            self._outStream = None
-            self._inSocket = None
-            self._inStream = None
             self._server = QLocalServer()
             # A crashed instance can leave its socket file behind; nobody
             # answered on it above, so it's stale and safe to remove.
@@ -84,10 +80,10 @@ class QtSingleApplication(QApplication):
         self._activationWindow.activateWindow()
 
     def sendMessage(self, msg):
-        if not self._outStream:
+        if not self._outSocket:
             return False
-        self._outStream << msg << '\n'
-        self._outStream.flush()
+        self._outSocket.write((msg + "\n").encode("utf-8"))
+        self._outSocket.flush()
         return self._outSocket.waitForBytesWritten()
 
     def _onNewConnection(self):
@@ -96,14 +92,12 @@ class QtSingleApplication(QApplication):
         self._inSocket = self._server.nextPendingConnection()
         if not self._inSocket:
             return
-        self._inStream = QTextStream(self._inSocket)
-        self._inStream.setCodec('UTF-8')
         self._inSocket.readyRead.connect(self._onReadyRead)
         if self._activateOnMessage:
             self.activateWindow()
 
     def _onReadyRead(self):
-        while True:
-            msg = self._inStream.readLine()
-            if not msg: break
-            self.messageReceived.emit(msg)
+        while self._inSocket.canReadLine():
+            line = bytes(self._inSocket.readLine()).decode("utf-8", "replace").strip()
+            if line:
+                self.messageReceived.emit(line)

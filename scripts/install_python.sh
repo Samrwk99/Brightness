@@ -60,19 +60,17 @@ if [[ -z "$expected" ]]; then
 fi
 
 # ---------- build dependencies ----------
+# The command that installs the build dependencies on this distro.
 distro_cmd() {
-    local id=""
-    [[ -r /etc/os-release ]] && id=$(. /etc/os-release; echo "${ID:-} ${ID_LIKE:-}")
-    case " $id " in
-        *" arch "*|*" manjaro "*|*" endeavouros "*)
-            echo "sudo pacman -S --needed base-devel openssl zlib xz bzip2 libffi sqlite readline mpdecimal" ;;
-        *" debian "*|*" ubuntu "*)
-            echo "sudo apt install -y build-essential pkg-config libssl-dev zlib1g-dev liblzma-dev libbz2-dev libffi-dev libsqlite3-dev libreadline-dev uuid-dev" ;;
-        *" fedora "*|*" rhel "*|*" centos "*)
-            echo "sudo dnf install -y gcc make pkgconf-pkg-config openssl-devel zlib-devel xz-devel bzip2-devel libffi-devel sqlite-devel readline-devel libuuid-devel" ;;
-        *" opensuse"*|*" suse "*)
-            echo "sudo zypper install -y gcc make pkg-config libopenssl-devel zlib-devel xz-devel libbz2-devel libffi-devel sqlite3-devel readline-devel libuuid-devel" ;;
-        *) echo "" ;;
+    # shellcheck source=distro.sh
+    source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/distro.sh"
+    local fam
+    fam=$(detect_family)
+    case "$fam" in
+        other) echo "" ;;
+        nixos) echo "" ;;   # run.sh/build.sh/install.sh provide them (packaging/nix/shell.nix)
+        # shellcheck disable=SC2046
+        *) install_command "$fam" $(build_packages "$fam") ;;
     esac
 }
 
