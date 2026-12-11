@@ -131,7 +131,7 @@ build_packages() {
                      dev-db/sqlite sys-libs/readline sys-apps/util-linux \
                      sys-devel/binutils net-misc/curl ;;
         slackware) echo gcc make pkg-config openssl zlib xz bzip2 libffi sqlite \
-                        readline util-linux binutils curl ;;
+                        readline util-linux binutils elfutils curl ;;
         alpine) echo build-base pkgconf openssl-dev zlib-dev xz-dev bzip2-dev \
                      libffi-dev sqlite-dev readline-dev util-linux-dev linux-headers \
                      binutils curl abuild ;;

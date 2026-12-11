@@ -120,6 +120,23 @@ if ! have_wheels; then
         > "$tmp/build.log" 2>&1 || { tail -30 "$tmp/build.log" >&2; rm -rf "$wheels"; exit 1; }
     log "compiled; kept in $wheels"
 fi
+# PyQt's build names its package for the systems its ready-made ones are for
+# (e.g. manylinux_2_34), which pip then refuses here: name it for this system.
+"$py" - "$wheels" <<'PY'
+import os, sys
+try:
+    from packaging.tags import sys_tags
+    from packaging.utils import parse_wheel_filename
+except ImportError:
+    from pip._vendor.packaging.tags import sys_tags
+    from pip._vendor.packaging.utils import parse_wheel_filename
+tags = list(sys_tags())
+folder = sys.argv[1]
+for f in os.listdir(folder):
+    if f.endswith(".whl") and not set(parse_wheel_filename(f)[3]) & set(tags):
+        dist, version = f.split("-")[:2]
+        os.rename(os.path.join(folder, f), os.path.join(folder, f"{dist}-{version}-{tags[0]}.whl"))
+PY
 # The compiled packages, then everything else from the lock files (hash-checked).
 "$py" -m pip install --quiet --disable-pip-version-check --no-deps "$wheels"/*.whl
 rest=$(mktemp)

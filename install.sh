@@ -484,6 +484,7 @@ options="!check !strip !tracedeps !fhs"
 source=""
 
 package() {
+	mkdir -p "\$pkgdir"
 	cp -a "$PWD/$stage/." "\$pkgdir/"
 }
 EOF

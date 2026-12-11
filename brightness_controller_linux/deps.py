@@ -26,6 +26,9 @@ BUNDLE_LIBS = {
     "libxcb.so.1": "X11 client library (libxcb)",
     "libGL.so.1": "OpenGL library (libglvnd)",
     "libEGL.so.1": "EGL library (libglvnd)",
+    # also from the GL library, when Qt is built against libglvnd's split parts
+    "libGLX.so.0": "OpenGL GLX library (libglvnd)",
+    "libOpenGL.so.0": "OpenGL library (libglvnd)",
 }
 
 # Qt binding: Qt6 by default, Qt5 where Qt6 can't run. Each venv and each
@@ -265,7 +268,7 @@ LIBC = {"libc.so.6", "libm.so.6", "libdl.so.2", "libpthread.so.0", "librt.so.1",
         "libresolv.so.2", "libutil.so.1", "libanl.so.1",
         "ld-linux-x86-64.so.2", "ld-linux-aarch64.so.1", "ld-linux.so.2",
         # musl
-        "libc.musl-x86_64.so.1", "ld-musl-x86_64.so.1",
+        "libc.so", "libc.musl-x86_64.so.1", "ld-musl-x86_64.so.1",
         "libc.musl-aarch64.so.1", "ld-musl-aarch64.so.1"}
 # Name of the file inside the built app listing the system libraries it needs.
 SYSTEM_LIBS_FILE = "system-libs.txt"

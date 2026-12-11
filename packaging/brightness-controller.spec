@@ -83,8 +83,11 @@ sys.path.insert(0, root)
 from brightness_controller_linux import deps  # noqa: E402
 
 def _needed(path):
-    out = subprocess.run(["readelf", "-d", path], capture_output=True,
-                         text=True).stdout
+    r = subprocess.run(["readelf", "-d", path], capture_output=True, text=True)
+    if r.returncode != 0:      # a broken readelf would make every library look unused
+        sys.exit(f"[build] readelf failed on {path}:\n{r.stderr.strip()}\n"
+                 "[build] reinstall binutils (and elfutils) and build again.")
+    out = r.stdout
     return [l.split("[", 1)[1].rstrip("]") for l in out.splitlines()
             if "(NEEDED)" in l]
 
