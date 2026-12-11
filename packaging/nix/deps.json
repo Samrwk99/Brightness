@@ -1,0 +1,49 @@
+{
+  "build": [
+    "gcc",
+    "gnumake",
+    "pkg-config",
+    "openssl",
+    "zlib",
+    "xz",
+    "bzip2",
+    "libffi",
+    "sqlite",
+    "readline",
+    "libuuid",
+    "binutils",
+    "curl",
+    "patchelf",
+    "getconf",
+    "glibc.bin"
+  ],
+  "libs": [
+    "brotli",
+    "dbus",
+    "fontconfig",
+    "freetype",
+    "glib",
+    "libglvnd",
+    "libkrb5|krb5",
+    "libx11|xorg.libX11",
+    "libxcb|xorg.libxcb",
+    "libxext|xorg.libXext",
+    "libxkbcommon",
+    "xcb-util-cursor|xcbutilcursor|xorg.xcbutilcursor",
+    "xcb-util-image|xcbutilimage|xorg.xcbutilimage",
+    "xcb-util-keysyms|xcbutilkeysyms|xorg.xcbutilkeysyms",
+    "xcb-util-renderutil|xcbutilrenderutil|xorg.xcbutilrenderutil",
+    "xcb-util-wm|xcbutilwm|xorg.xcbutilwm",
+    "xcb-util|xcbutil|xorg.xcbutil",
+    "zlib",
+    "zstd"
+  ],
+  "runtime": [
+    "xrandr|xorg.xrandr",
+    "libxcb|xorg.libxcb",
+    "libglvnd",
+    "fontconfig",
+    "xkeyboard-config|xkeyboard_config|xorg.xkeyboardconfig",
+    "dejavu_fonts"
+  ]
+}

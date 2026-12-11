@@ -73,7 +73,8 @@ class JumpClickStyle(QtWidgets.QProxyStyle):
 
     def styleHint(self, hint, option=None, widget=None, returnData=None):
         if hint == QtWidgets.QStyle.SH_Slider_AbsoluteSetButtons:
-            return int(Qt.LeftButton)
+            button = Qt.LeftButton
+            return int(getattr(button, "value", button))   # Qt6 enums aren't ints
         return super().styleHint(hint, option, widget, returnData)
 
     def pixelMetric(self, metric, option=None, widget=None):
@@ -428,7 +429,8 @@ class MainWindow(QtWidgets.QMainWindow):
             "&Clear default", self.clear_default_profile)
         self.clear_default_action.setVisible(settings.DEFAULT_PROFILE.exists())
         file_menu.addSeparator()
-        file_menu.addAction("&Quit", self.quit_app, QtGui.QKeySequence.Quit)
+        quit_action = file_menu.addAction("&Quit", self.quit_app)
+        quit_action.setShortcut(QtGui.QKeySequence(QtGui.QKeySequence.StandardKey.Quit))
         help_menu = bar.addMenu("&Help")
         self._dialogs = {}
         for text, ui_cls in (("&Help", Help_Ui_Form), ("&About", About_Ui_Form),
@@ -976,7 +978,7 @@ class MainWindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No)
         box.setDefaultButton(QtWidgets.QMessageBox.No)
         box.setWindowIcon(self.icon)
-        if box.exec_() == QtWidgets.QMessageBox.Yes:
+        if box.exec() == QtWidgets.QMessageBox.Yes:
             self.quit_app()
 
     def quit_app(self):

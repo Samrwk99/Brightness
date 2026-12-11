@@ -12,10 +12,15 @@ authors = [
 requires-python = ">=3.15"
 keywords = ["brightness", "brightness controller", "linux", "xrandr", "x11"]
 dependencies = [
-    "PyQt5>=5.15.11",
     "QtPy>=2.4",
 ]
 # Runtime system requirement (not installable from PyPI): xrandr, X11 session.
+
+# The Qt binding: one of these. Qt6 is the default; Qt5 for systems that can't
+# run Qt6 (glibc older than 2.34). run.sh/build.sh/install.sh choose.
+[project.optional-dependencies]
+qt6 = ["PyQt6>=6.10"]
+qt5 = ["PyQt5>=5.15.11"]
 
 [project.urls]
 Homepage = "https://github.com/Samrwk99"
@@ -43,6 +48,7 @@ packages = ["brightness_controller_linux"]
 
 [tool.uv]
 python-preference = "managed"
+conflicts = [[{ extra = "qt6" }, { extra = "qt5" }]]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -23,6 +23,7 @@ produces a clear message instead of Qt's "could not load the platform plugin".
 """
 
 import argparse
+import os
 import signal
 import socket
 import sys
@@ -76,20 +77,26 @@ def _parse_args(argv):
                    help="check dependencies and the session, then exit")
     p.add_argument("--tray", action="store_true",
                    help="start hidden in the system tray (used for autostart)")
-    p.add_argument("--version", action="version",
-                   version=f"{deps.PACKAGE} {deps.VERSION}")
+    p.add_argument("--version", action="store_true",
+                   help="show the version and the Qt in use, then exit")
     # Qt options (e.g. -platform) pass through untouched.
     return p.parse_known_args(argv)
 
 
 def main():
     args, qt_args = _parse_args(sys.argv[1:])
+    if args.version:
+        print(f"{deps.PACKAGE} {deps.VERSION}")
+        print(deps.qt_description())
+        return 0
     if args.check:
         return deps.report(verbose=True)
     status = deps.report(verbose=False)
     if status:                       # missing libraries / no X11 session
         return status
 
+    # qtpy must use the binding this program was set up with (see deps.QTS).
+    os.environ.setdefault("QT_API", deps.QT_MODULE[deps.current_qt()].lower())
     from brightness_controller_linux.util.QtSingleApplication import QtSingleApplication
     app = QtSingleApplication(APP_ID, [sys.argv[0], *qt_args])
     if app.isRunning():
@@ -112,7 +119,7 @@ def main():
         window.start_in_tray()           # hidden; waits for the tray if needed
     else:
         window.show()
-    code = app.exec_()
+    code = app.exec()
     window.shutdown()
     return code
 

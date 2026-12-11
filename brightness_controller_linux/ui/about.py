@@ -1,12 +1,7 @@
-"""About dialog. Written by hand (not generated from a .ui file) so the version
-comes from deps.py and links open with the user's normal environment."""
-
-import subprocess
-
-from qtpy import QtCore, QtWidgets
+"""About window. The version comes from deps.py."""
 
 from brightness_controller_linux import deps
-from brightness_controller_linux.util.sysenv import system_env
+from brightness_controller_linux.ui.textwindow import TextWindow, open_url  # noqa: F401
 
 MAINTAINER = "Samrwk99"
 MAINTAINER_URL = "https://github.com/Samrwk99"
@@ -19,11 +14,18 @@ def _link(url):
     return f'<a href="{url}">{url}</a>'
 
 
+def qt_version() -> str:
+    """The Qt actually running (qVersion), not the one PyQt was compiled against."""
+    from qtpy import API_NAME, QtCore
+    return f"Qt {QtCore.qVersion()} ({API_NAME})"
+
+
 def html():
     contributors = "".join(f"<li>{name}</li>" for name in UPSTREAM_CONTRIBUTORS)
     return f"""
 <h2 align="center">Brightness Controller (X11)</h2>
-<p align="center">Version {deps.VERSION} &middot; package <code>{deps.PACKAGE}</code></p>
+<p align="center">Version {deps.VERSION} &middot; package <code>{deps.PACKAGE}</code><br>
+{qt_version()}</p>
 <p><b>Maintainer:</b> {MAINTAINER}<br>{_link(MAINTAINER_URL)}</p>
 <p><b>Based on</b> Brightness Controller 2.4 by Amit Seal Ami (LordAmit)<br>
 {_link(UPSTREAM_URL)}</p>
@@ -33,25 +35,9 @@ def html():
 """
 
 
-def open_url(url):
-    """Open a link in the user's browser. Not QDesktopServices: in the built app
-    that would pass the bundle's LD_LIBRARY_PATH on to xdg-open and the browser."""
-    try:
-        subprocess.Popen(["xdg-open", url.toString()], env=system_env(),
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, start_new_session=True)
-    except OSError:
-        pass
+class Ui_Form(TextWindow):
+    TITLE = "About"
+    SIZE = (440, 400)
 
-
-class Ui_Form:
-    def setupUi(self, Form):
-        Form.setWindowTitle("About")
-        Form.resize(440, 380)
-        layout = QtWidgets.QVBoxLayout(Form)
-        layout.setContentsMargins(0, 0, 0, 0)
-        self.textBrowser = QtWidgets.QTextBrowser(Form)
-        self.textBrowser.setOpenLinks(False)
-        self.textBrowser.anchorClicked.connect(open_url)
-        self.textBrowser.setHtml(html())
-        layout.addWidget(self.textBrowser)
+    def html(self):
+        return html()
